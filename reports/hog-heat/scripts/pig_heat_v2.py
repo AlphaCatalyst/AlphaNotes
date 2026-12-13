@@ -1,0 +1,2050 @@
+#!/usr/bin/env python3
+"""AlphaNotes Pig-Heat V2 Backend Engine.
+
+Features:
+- Private SQLite WAL database (6 core tables) outside the public git repository
+- Append-only immutable raw response archive (raw/<source>/dt=YYYY-MM-DD/*.json.gz)
+- Multi-source collectors:
+  * Xiaohongshu PGY (TikHub, $0.02/call, 91-day sliding history)
+  * Douyin Index (TikHub, $0.003/batch, auto-batched <= 4 keywords/call)
+  * EastMoney A-share (366d) & HK (120d) hot rank (free direct HTTP)
+  * Market daily klines (BaoStock local + Tencent fqkline fallback) & 10m intraday (Tencent qt.gtimg.cn)
+- 4:4:2 Robust Composite Engine:
+  * XHS geometric blend with automatic sparse fallback (e.g. Dekang HK)
+  * Trading-day vs non-trading-day stratified 60-day robust z (zero lookahead)
+  * Correlation-matrix variance correction for missing-source entities (e.g. Dongrui 2/3 sources)
+  * Cross-market A/HK percentile normalization for EastMoney rank
+- Lean public static export: fixed data/heat-v2.json + data/manifest.json (cache-busted by sha256)
+- Online SQLite hot backup + GFS rotation + automated empty-directory restore verification
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fcntl
+import gzip
+import hashlib
+import json
+import math
+import os
+import shutil
+import sqlite3
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.parse
+import uuid
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import requests
+
+CST = dt.timezone(dt.timedelta(hours=8))
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPORT_DIR = SCRIPT_DIR.parent
+DEFAULT_CONFIG_PATH = REPORT_DIR / "config" / "entities_v2.json"
+DEFAULT_EXPORT_DIR = REPORT_DIR / "data"
+
+TIKHUB_PGY_URL = "https://api.tikhub.io/api/v1/xiaohongshu/pgy/get_keyword_daily"
+TIKHUB_DY_TREND_URL = "https://api.tikhub.io/api/v1/douyin/index/fetch_multi_keyword_hot_trend"
+TIKHUB_USER_INFO_URL = "https://api.tikhub.io/api/v1/tikhub/user/get_user_info"
+EM_A_HIS_URL = "https://emappdata.eastmoney.com/stockrank/getHisList"
+EM_A_LATEST_URL = "https://emappdata.eastmoney.com/stockrank/getCurrentLatest"
+EM_HK_HIS_URL = "https://emappdata.eastmoney.com/stockrank/getHisHkUsList"
+EM_HK_LATEST_URL = "https://emappdata.eastmoney.com/stockrank/getCurrentHkUsLatest"
+TX_QT_URL = "https://qt.gtimg.cn/q="
+TX_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+
+EM_APP_ID = "appId01"
+EM_GLOBAL_ID = "786e4c21-70dc-435a-93bb-38"
+
+# Composite constants (fixed a priori — never tuned on returns)
+ROLL_WIN = 60
+MIN_BASE_TOTAL = 20
+MIN_STRAT_OBS = 8
+TANH_CAP = 3.0
+SIGMA_FLOOR = 0.05
+KAPPA = 10.0
+CORR_WIN = 120
+DEFAULT_RHO = 0.30
+CALL_GAP_S = 1.0
+
+
+def now_cst() -> dt.datetime:
+    return dt.datetime.now(CST)
+
+
+def iso_now() -> str:
+    return now_cst().isoformat(timespec="seconds")
+
+
+def new_run_id(job_type: str) -> str:
+    return f"{now_cst().strftime('%Y%m%d-%H%M%S')}-{job_type}-{uuid.uuid4().hex[:6]}"
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def norm_cdf(x: float) -> float:
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _to_float(v: Any) -> float | None:
+    if v is None or v == "":
+        return None
+    try:
+        x = float(v)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _r(v: float | None, digits: int = 2) -> float | None:
+    if v is None or not math.isfinite(v):
+        return None
+    return round(float(v), digits)
+
+
+def direct_session() -> requests.Session:
+    """HTTP session bypassing any local proxy for direct CN/API access."""
+    s = requests.Session()
+    s.trust_env = False
+    s.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"})
+    return s
+
+
+def load_tikhub_key(env_path: Path | None = None) -> str | None:
+    if os.environ.get("TIKHUB_API_KEY"):
+        return os.environ["TIKHUB_API_KEY"].strip()
+    raw = env_path or (Path(os.environ["TIKHUB_ENV_PATH"]) if os.environ.get("TIKHUB_ENV_PATH") else None)
+    if raw is None or not raw.is_file():
+        return None
+    for line in raw.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        if k.strip() == "TIKHUB_API_KEY":
+            return v.strip().strip('"').strip("'")
+    return None
+
+
+def get_data_dir(cli_dir: str | None = None) -> Path:
+    val = cli_dir or os.environ.get("PIG_HEAT_DATA_DIR")
+    if not val:
+        raise RuntimeError("PIG_HEAT_DATA_DIR env var or --data-dir is required.")
+    p = Path(val).expanduser().resolve()
+    for sub in ("db", "raw", "exports", "backups/daily", "backups/weekly", "backups/monthly", "manifests"):
+        (p / sub).mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def atomic_write_bytes(target: Path, data: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".tmp_")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def archive_raw(data_dir: Path, source: str, key: str, run_id: str, payload: Any) -> tuple[Path, str]:
+    raw_bytes = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    digest = sha256_bytes(raw_bytes)
+    dt_str = now_cst().strftime("%Y-%m-%d")
+    safe_key = "".join(c if c.isalnum() or c in "-_." else "_" for c in key)
+    out = data_dir / "raw" / source / f"dt={dt_str}" / f"{safe_key}__{run_id}.json.gz"
+    if not out.exists():
+        atomic_write_bytes(out, gzip.compress(raw_bytes, compresslevel=6))
+    return out, digest
+
+
+# ===================== SQLite WAL Schema (6 Core Tables) =====================
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS dim_entities (
+    entity_id         TEXT PRIMARY KEY,
+    tier              INTEGER NOT NULL CHECK(tier IN (1, 2, 0)),
+    display_order     INTEGER NOT NULL,
+    entity_type       TEXT NOT NULL CHECK(entity_type IN ('stock', 'sector_kw', 'index')),
+    name              TEXT NOT NULL,
+    tagline           TEXT NOT NULL,
+    symbol            TEXT,
+    tx_quote_code     TEXT,
+    em_code           TEXT,
+    em_pool_type      TEXT,
+    exchange          TEXT,
+    currency          TEXT NOT NULL DEFAULT 'CNY',
+    search_keyword    TEXT NOT NULL,
+    source_mask_json  TEXT NOT NULL,
+    fundamentals_json TEXT,
+    is_active         INTEGER NOT NULL DEFAULT 1,
+    effective_from    TEXT NOT NULL,
+    effective_to      TEXT,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS meta_sync_log (
+    run_id              TEXT PRIMARY KEY,
+    job_type            TEXT NOT NULL,
+    started_at          TEXT NOT NULL,
+    finished_at         TEXT,
+    status              TEXT NOT NULL,
+    source              TEXT,
+    requests_count      INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_usd  REAL NOT NULL DEFAULT 0.0,
+    actual_cost_usd     REAL NOT NULL DEFAULT 0.0,
+    balance_after_usd   REAL,
+    rows_written        INTEGER NOT NULL DEFAULT 0,
+    rows_quarantined    INTEGER NOT NULL DEFAULT 0,
+    published_manifest  TEXT,
+    manifest_sha256     TEXT,
+    error_summary       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sync_log_month ON meta_sync_log(started_at, job_type);
+
+CREATE TABLE IF NOT EXISTS fact_heat_daily (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_id       TEXT NOT NULL REFERENCES dim_entities(entity_id),
+    source          TEXT NOT NULL CHECK(source IN ('xhs_pgy', 'douyin_idx', 'em_rank', 'em_guba')),
+    metric          TEXT NOT NULL,
+    obs_date        TEXT NOT NULL,
+    value           REAL,
+    note_text       TEXT,
+    quality_flag    TEXT NOT NULL DEFAULT 'ok',
+    schema_tag      TEXT NOT NULL DEFAULT 'v2',
+    fetched_at      TEXT NOT NULL,
+    available_at    TEXT NOT NULL,
+    is_first_seen   INTEGER NOT NULL DEFAULT 0,
+    is_latest       INTEGER NOT NULL DEFAULT 1,
+    run_id          TEXT NOT NULL REFERENCES meta_sync_log(run_id),
+    raw_sha256      TEXT NOT NULL,
+    UNIQUE(entity_id, source, metric, obs_date, schema_tag, raw_sha256)
+);
+CREATE INDEX IF NOT EXISTS idx_heat_daily_latest ON fact_heat_daily(entity_id, source, obs_date) WHERE is_latest = 1;
+CREATE INDEX IF NOT EXISTS idx_heat_daily_obs ON fact_heat_daily(obs_date, source);
+
+CREATE TABLE IF NOT EXISTS fact_heat_composite (
+    entity_id            TEXT NOT NULL REFERENCES dim_entities(entity_id),
+    obs_date             TEXT NOT NULL,
+    algo_version         TEXT NOT NULL,
+    xhs_level            REAL,
+    xhs_idx              REAL,
+    xhs_mode             TEXT,
+    xhs_z                REAL,
+    dy_level             REAL,
+    dy_z                 REAL,
+    em_rank              INTEGER,
+    em_pool_size         INTEGER,
+    em_pct_rank          REAL,
+    em_post_cnt          INTEGER,
+    em_z                 REAL,
+    composite_h          REAL,
+    composite_score      REAL,
+    source_coverage      REAL NOT NULL,
+    coverage_badge       TEXT NOT NULL,
+    contrib_xhs          REAL,
+    contrib_dy           REAL,
+    contrib_em           REAL,
+    missing_reasons_json TEXT,
+    peak_note            TEXT,
+    computed_at          TEXT NOT NULL,
+    PRIMARY KEY (entity_id, obs_date, algo_version)
+);
+CREATE INDEX IF NOT EXISTS idx_heat_comp_date ON fact_heat_composite(obs_date, algo_version);
+
+CREATE TABLE IF NOT EXISTS fact_market_daily (
+    symbol          TEXT NOT NULL,
+    trade_date      TEXT NOT NULL,
+    open            REAL,
+    high            REAL,
+    low             REAL,
+    close           REAL NOT NULL,
+    adj_close       REAL NOT NULL,
+    pct_chg         REAL,
+    amount_yi       REAL,
+    pb_mrq          REAL,
+    total_mcap_yi   REAL,
+    fx_rate_cny     REAL NOT NULL DEFAULT 1.0,
+    data_source     TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY (symbol, trade_date)
+);
+
+CREATE TABLE IF NOT EXISTS fact_market_intraday (
+    symbol          TEXT NOT NULL,
+    trade_date      TEXT NOT NULL,
+    slot_time       TEXT NOT NULL,
+    price           REAL NOT NULL,
+    prev_close      REAL,
+    pct_chg         REAL,
+    pe_ttm          REAL,
+    pb_live         REAL,
+    mcap_yi_cny     REAL,
+    fx_rate_cny     REAL NOT NULL DEFAULT 1.0,
+    data_source     TEXT NOT NULL DEFAULT 'tencent_qt',
+    captured_at     TEXT NOT NULL,
+    PRIMARY KEY (symbol, trade_date, slot_time)
+);
+CREATE INDEX IF NOT EXISTS idx_intraday_date ON fact_market_intraday(trade_date, slot_time);
+"""
+
+
+def open_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=30.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 10000;")
+    conn.executescript(SCHEMA_SQL)
+    return conn
+
+
+def sync_dim_entities(conn: sqlite3.Connection, cfg: dict[str, Any]) -> None:
+    ts = iso_now()
+    today = now_cst().strftime("%Y-%m-%d")
+    with conn:
+        for ent in cfg["entities"]:
+            conn.execute(
+                """
+                INSERT INTO dim_entities (
+                    entity_id, tier, display_order, entity_type, name, tagline,
+                    symbol, tx_quote_code, em_code, em_pool_type, exchange, currency,
+                    search_keyword, source_mask_json, fundamentals_json,
+                    is_active, effective_from, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                ON CONFLICT(entity_id) DO UPDATE SET
+                    tier=excluded.tier,
+                    display_order=excluded.display_order,
+                    entity_type=excluded.entity_type,
+                    name=excluded.name,
+                    tagline=excluded.tagline,
+                    symbol=excluded.symbol,
+                    tx_quote_code=excluded.tx_quote_code,
+                    em_code=excluded.em_code,
+                    em_pool_type=excluded.em_pool_type,
+                    exchange=excluded.exchange,
+                    currency=excluded.currency,
+                    search_keyword=excluded.search_keyword,
+                    source_mask_json=excluded.source_mask_json,
+                    fundamentals_json=excluded.fundamentals_json,
+                    is_active=1,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    ent["entity_id"],
+                    ent["tier"],
+                    ent["display_order"],
+                    ent["entity_type"],
+                    ent["name"],
+                    ent["tagline"],
+                    ent.get("symbol"),
+                    ent.get("tx_quote_code"),
+                    ent.get("em_code"),
+                    ent.get("em_pool_type"),
+                    ent.get("exchange"),
+                    ent.get("currency", "CNY"),
+                    ent["search_keyword"],
+                    json.dumps(ent["source_mask"], ensure_ascii=False),
+                    json.dumps(ent["fundamentals"], ensure_ascii=False) if ent.get("fundamentals") else None,
+                    today,
+                    ts,
+                ),
+            )
+
+
+def start_sync_log(
+    conn: sqlite3.Connection,
+    run_id: str,
+    job_type: str,
+    source: str,
+    estimated_cost: float = 0.0,
+) -> None:
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO meta_sync_log (run_id, job_type, started_at, status, source, estimated_cost_usd)
+            VALUES (?, ?, ?, 'running', ?, ?)
+            """,
+            (run_id, job_type, iso_now(), source, estimated_cost),
+        )
+
+
+def finish_sync_log(
+    conn: sqlite3.Connection,
+    run_id: str,
+    status: str,
+    requests_count: int = 0,
+    actual_cost_usd: float = 0.0,
+    balance_after_usd: float | None = None,
+    rows_written: int = 0,
+    rows_quarantined: int = 0,
+    published_manifest: str | None = None,
+    manifest_sha256: str | None = None,
+    error_summary: str | None = None,
+) -> None:
+    with conn:
+        conn.execute(
+            """
+            UPDATE meta_sync_log
+            SET finished_at=?, status=?, requests_count=?, actual_cost_usd=?,
+                balance_after_usd=?, rows_written=?, rows_quarantined=?,
+                published_manifest=?, manifest_sha256=?, error_summary=?
+            WHERE run_id=?
+            """,
+            (
+                iso_now(),
+                status,
+                requests_count,
+                actual_cost_usd,
+                balance_after_usd,
+                rows_written,
+                rows_quarantined,
+                published_manifest,
+                manifest_sha256,
+                error_summary,
+                run_id,
+            ),
+        )
+
+
+def month_spent_usd(conn: sqlite3.Connection, month_prefix: str | None = None) -> float:
+    mp = month_prefix or now_cst().strftime("%Y-%m")
+    row = conn.execute(
+        """
+        SELECT COALESCE(SUM(CASE WHEN status='running' THEN estimated_cost_usd ELSE actual_cost_usd END), 0.0) AS s
+        FROM meta_sync_log
+        WHERE started_at LIKE ? AND job_type IN ('heat_daily', 'douyin_backfill', 'probe')
+        """,
+        (f"{mp}%",),
+    ).fetchone()
+    return float(row["s"] if row else 0.0)
+
+
+def insert_heat_records(
+    conn: sqlite3.Connection,
+    records: list[dict[str, Any]],
+    run_id: str,
+    raw_sha256: str,
+    fetched_at: str,
+    available_at: str | None = None,
+    quarantine_if_all_empty: bool = True,
+) -> tuple[int, int]:
+    """Versioned append-only insert into fact_heat_daily.
+
+    Never overwrites a verified `is_latest=1` record with empty/quarantined values.
+    Returns (written_ok, quarantined).
+    """
+    if not records:
+        return 0, 0
+    avail = available_at or fetched_at
+    non_null = sum(1 for r in records if r.get("value") is not None)
+    is_quarantined_batch = quarantine_if_all_empty and non_null == 0
+
+    written = 0
+    quarantined = 0
+    with conn:
+        for r in records:
+            ent_id = r["entity_id"]
+            src = r["source"]
+            metric = r["metric"]
+            obs_date = r["obs_date"]
+            val = _to_float(r.get("value"))
+            note_text = r.get("note_text")
+            schema_tag = r.get("schema_tag", "v2")
+            qflag = "quarantined" if is_quarantined_batch else r.get("quality_flag", "ok" if val is not None else "missing")
+
+            # Check existing identical hash (idempotent)
+            dup = conn.execute(
+                """
+                SELECT 1 FROM fact_heat_daily
+                WHERE entity_id=? AND source=? AND metric=? AND obs_date=? AND schema_tag=? AND raw_sha256=?
+                """,
+                (ent_id, src, metric, obs_date, schema_tag, raw_sha256),
+            ).fetchone()
+            if dup:
+                continue
+
+            # Check if this business key has ever been seen with valid data
+            prev = conn.execute(
+                """
+                SELECT id, value, quality_flag FROM fact_heat_daily
+                WHERE entity_id=? AND source=? AND metric=? AND obs_date=? AND schema_tag=? AND is_latest=1
+                """,
+                (ent_id, src, metric, obs_date, schema_tag),
+            ).fetchone()
+
+            # Protect good historical data from being wiped out by late empty/null payloads
+            if prev is not None and prev["value"] is not None and (val is None or qflag == "quarantined"):
+                conn.execute(
+                    """
+                    INSERT INTO fact_heat_daily (
+                        entity_id, source, metric, obs_date, value, note_text, quality_flag,
+                        schema_tag, fetched_at, available_at, is_first_seen, is_latest, run_id, raw_sha256
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'quarantined', ?, ?, ?, 0, 0, ?, ?)
+                    """,
+                    (ent_id, src, metric, obs_date, val, note_text, schema_tag, fetched_at, avail, run_id, raw_sha256),
+                )
+                quarantined += 1
+                continue
+
+            is_first = 1 if prev is None else 0
+            make_latest = 0 if qflag == "quarantined" else 1
+            if make_latest and prev is not None:
+                conn.execute(
+                    """
+                    UPDATE fact_heat_daily SET is_latest=0
+                    WHERE entity_id=? AND source=? AND metric=? AND obs_date=? AND schema_tag=? AND is_latest=1
+                    """,
+                    (ent_id, src, metric, obs_date, schema_tag),
+                )
+
+            conn.execute(
+                """
+                INSERT INTO fact_heat_daily (
+                    entity_id, source, metric, obs_date, value, note_text, quality_flag,
+                    schema_tag, fetched_at, available_at, is_first_seen, is_latest, run_id, raw_sha256
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ent_id, src, metric, obs_date, val, note_text, qflag,
+                    schema_tag, fetched_at, avail, is_first, make_latest, run_id, raw_sha256,
+                ),
+            )
+            if qflag == "quarantined":
+                quarantined += 1
+            else:
+                written += 1
+    return written, quarantined
+
+
+# ===================== Data Collectors =====================
+
+def get_tikhub_balance(api_key: str) -> tuple[float | None, float | None]:
+    try:
+        r = direct_session().get(
+            TIKHUB_USER_INFO_URL,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=15,
+        )
+        if r.status_code != 200:
+            return None, None
+        u = r.json().get("user_data") or r.json().get("data", {}).get("user_data") or {}
+        return _to_float(u.get("balance")), _to_float(u.get("free_credit"))
+    except Exception:
+        return None, None
+
+
+def parse_xhs_pgy_payload(entity_id: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    inner = payload.get("data", {})
+    if isinstance(inner, dict) and "data" in inner and isinstance(inner["data"], dict):
+        inner = inner["data"]
+    daily = inner.get("dailyData") if isinstance(inner, dict) else None
+    if not isinstance(daily, list):
+        return []
+    out: list[dict[str, Any]] = []
+    field_map = {
+        "searchScore": "search_score",
+        "userNum": "user_num",
+        "engageNum": "engage_num",
+        "readNum": "read_num",
+        "noteNum": "note_num",
+    }
+    for row in daily:
+        d = row.get("dateKey") or row.get("date")
+        if not d:
+            continue
+        obs_date = str(d)[:10]
+        for raw_k, metric in field_map.items():
+            out.append({
+                "entity_id": entity_id,
+                "source": "xhs_pgy",
+                "metric": metric,
+                "obs_date": obs_date,
+                "value": _to_float(row.get(raw_k)),
+            })
+    return out
+
+
+def parse_douyin_trend_payload(kw_to_entity: dict[str, str], payload: dict[str, Any]) -> list[dict[str, Any]]:
+    data = payload.get("data") or {}
+    hot_items = data.get("hot_list") or []
+    out: list[dict[str, Any]] = []
+    for item in hot_items:
+        kw = item.get("keyword")
+        ent_id = kw_to_entity.get(kw)
+        if not ent_id:
+            continue
+        # Extract peak date notes (video titles + hot search terms)
+        peak_notes: dict[str, str] = {}
+        for tp in item.get("top_point_list") or []:
+            raw_d = str(tp.get("date") or "")
+            if len(raw_d) == 8:
+                d_iso = f"{raw_d[:4]}-{raw_d[4:6]}-{raw_d[6:8]}"
+                bits = []
+                sp = tp.get("search_point_list") or []
+                if sp:
+                    bits.append("热搜：" + " / ".join(str(x) for x in sp[:3]))
+                cl = tp.get("content_list") or []
+                if cl and isinstance(cl[0], dict) and cl[0].get("title"):
+                    bits.append("热门视频：" + str(cl[0]["title"])[:60])
+                if bits:
+                    peak_notes[d_iso] = "；".join(bits)
+
+        for row in item.get("hot_list") or []:
+            raw_d = str(row.get("datetime") or "")
+            if len(raw_d) == 8:
+                d_iso = f"{raw_d[:4]}-{raw_d[4:6]}-{raw_d[6:8]}"
+                out.append({
+                    "entity_id": ent_id,
+                    "source": "douyin_idx",
+                    "metric": "hot_index",
+                    "obs_date": d_iso,
+                    "value": _to_float(row.get("index")),
+                    "note_text": peak_notes.get(d_iso),
+                })
+        for row in item.get("search_hot_list") or []:
+            raw_d = str(row.get("datetime") or "")
+            if len(raw_d) == 8:
+                d_iso = f"{raw_d[:4]}-{raw_d[4:6]}-{raw_d[6:8]}"
+                out.append({
+                    "entity_id": ent_id,
+                    "source": "douyin_idx",
+                    "metric": "search_index",
+                    "obs_date": d_iso,
+                    "value": _to_float(row.get("index")),
+                })
+    return out
+
+
+def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    em_code = ent.get("em_code")
+    pool_type = ent.get("em_pool_type")
+    if not em_code or not pool_type:
+        return {}, []
+    headers = {"Content-Type": "application/json"}
+    if pool_type == "cn_a":
+        r_his = sess.post(
+            EM_A_HIS_URL,
+            json={"appId": EM_APP_ID, "globalId": EM_GLOBAL_ID, "marketType": "", "srcSecurityCode": em_code, "yearType": "5"},
+            headers=headers,
+            timeout=15,
+        )
+        r_his.raise_for_status()
+        his_json = r_his.json()
+        pool_size = 5660.0
+        try:
+            r_lat = sess.post(
+                EM_A_LATEST_URL,
+                json={"appId": EM_APP_ID, "globalId": EM_GLOBAL_ID, "marketType": "", "srcSecurityCode": em_code},
+                headers=headers,
+                timeout=10,
+            )
+            if r_lat.status_code == 200:
+                lat_d = r_lat.json().get("data") or {}
+                ps = _to_float(lat_d.get("marketAllCount") or lat_d.get("allCount"))
+                if ps and ps > 1000:
+                    pool_size = ps
+        except Exception:
+            pass
+    else:
+        r_his = sess.post(
+            EM_HK_HIS_URL,
+            json={"appId": EM_APP_ID, "globalId": EM_GLOBAL_ID, "marketType": "000003", "srcSecurityCode": em_code},
+            headers=headers,
+            timeout=15,
+        )
+        r_his.raise_for_status()
+        his_json = r_his.json()
+        pool_size = 2814.0
+        try:
+            r_lat = sess.post(
+                EM_HK_LATEST_URL,
+                json={"appId": EM_APP_ID, "globalId": EM_GLOBAL_ID, "marketType": "000003", "srcSecurityCode": em_code},
+                headers=headers,
+                timeout=10,
+            )
+            if r_lat.status_code == 200:
+                lat_d = r_lat.json().get("data") or {}
+                ps = _to_float(lat_d.get("marketAllCount") or lat_d.get("allCount"))
+                if ps and ps > 500:
+                    pool_size = ps
+        except Exception:
+            pass
+
+    rows = his_json.get("data") or []
+    today_iso = now_cst().strftime("%Y-%m-%d")
+    recs: list[dict[str, Any]] = []
+    for row in rows:
+        obs_date = str(row.get("calcTime") or "")[:10]
+        rk = _to_float(row.get("rank"))
+        # Exclude unsettled current-day partial rank so daily series stays strictly settled (<= T-1)
+        if not obs_date or obs_date >= today_iso or rk is None or rk <= 0:
+            continue
+        recs.append({"entity_id": ent["entity_id"], "source": "em_rank", "metric": "rank", "obs_date": obs_date, "value": rk})
+        recs.append({"entity_id": ent["entity_id"], "source": "em_rank", "metric": "pool_size", "obs_date": obs_date, "value": pool_size})
+    return {"pool_size": pool_size, "data": rows}, recs
+
+
+def fetch_tx_daily_kline(sess: requests.Session, tx_code: str, n_days: int = 400) -> pd.DataFrame:
+    """Fetch daily kline (raw + qfq/hfq) from Tencent fqkline API for A-shares, HK, ETFs & indices."""
+    def _pull(adj: str) -> list[list[Any]]:
+        url = f"{TX_KLINE_URL}?param={tx_code},day,,,{n_days},{adj}"
+        r = sess.get(url, timeout=15)
+        r.raise_for_status()
+        j = r.json()
+        node = (j.get("data") or {}).get(tx_code) or {}
+        for k in (f"{adj}day", "day"):
+            if node.get(k):
+                return node[k]
+        return []
+
+    raw_rows = _pull("qfq")
+    hfq_rows = _pull("hfq") if not tx_code.startswith(("sh000", "sz399")) else raw_rows
+    if not raw_rows:
+        return pd.DataFrame()
+    hfq_map = {str(x[0])[:10]: _to_float(x[2]) for x in hfq_rows if len(x) >= 3}
+
+    records = []
+    prev_adj = None
+    for row in raw_rows:
+        if len(row) < 6:
+            continue
+        d = str(row[0])[:10]
+        o, c, h, l = _to_float(row[1]), _to_float(row[2]), _to_float(row[3]), _to_float(row[4])
+        vol = _to_float(row[5])
+        if c is None or c <= 0:
+            continue
+        adj_c = hfq_map.get(d) or c
+        pct = ((adj_c / prev_adj) - 1.0) * 100.0 if prev_adj and prev_adj > 0 else None
+        prev_adj = adj_c
+        amt_yi = (vol * 100.0 * c / 1e8) if (vol is not None and not tx_code.startswith("hk")) else None
+        records.append({
+            "trade_date": d,
+            "open": o,
+            "high": h,
+            "low": l,
+            "close": c,
+            "adj_close": adj_c,
+            "pct_chg": pct,
+            "amount_yi": amt_yi,
+        })
+    return pd.DataFrame(records)
+
+
+def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, dict[str, Any]]:
+    url = TX_QT_URL + ",".join(tx_codes)
+    r = sess.get(url, timeout=12)
+    r.raise_for_status()
+    txt = r.content.decode("gbk", errors="replace")
+    out: dict[str, dict[str, Any]] = {}
+    for line in txt.strip().splitlines():
+        if "=" not in line or "~" not in line:
+            continue
+        lhs, rhs = line.split("=", 1)
+        code = lhs.replace("v_", "").strip()
+        parts = rhs.strip().strip(';').strip('"').split("~")
+        if len(parts) < 5:
+            continue
+        is_hk = code.startswith("hk")
+        is_fx = code.startswith("wh")
+        if is_fx:
+            out[code] = {"name": parts[1], "price": _to_float(parts[3])}
+            continue
+        out[code] = {
+            "name": parts[1],
+            "price": _to_float(parts[3]),
+            "prev_close": _to_float(parts[4]),
+            "time_str": parts[30] if len(parts) > 30 else "",
+            "chg": _to_float(parts[31]) if len(parts) > 31 else None,
+            "pct_chg": _to_float(parts[32]) if len(parts) > 32 else None,
+            "pe_ttm": _to_float(parts[39]) if len(parts) > 39 else None,
+            "mcap_local_yi": _to_float(parts[45]) if len(parts) > 45 else None,
+            "pb": None if (is_hk or code.startswith(("sh000", "sz159"))) else (_to_float(parts[46]) if len(parts) > 46 else None),
+        }
+    return out
+
+
+def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None) -> int:
+    sess = direct_session()
+    # Live FX rate first
+    fx_q = fetch_tx_realtime(sess, ["whHKDCNY"])
+    hkd_cny = (fx_q.get("whHKDCNY") or {}).get("price") or 0.855
+
+    targets: list[tuple[str, str, dict[str, Any] | None, str]] = []
+    seen: set[str] = set()
+    for b in cfg["benchmarks"]:
+        targets.append((b["symbol"], b["tx_code"], None, "CNY"))
+        seen.add(b["symbol"])
+    for e in cfg["entities"]:
+        sym = e.get("symbol")
+        if sym and sym not in seen:
+            targets.append((sym, e["tx_quote_code"], e.get("fundamentals"), e.get("currency", "CNY")))
+            seen.add(sym)
+
+    ts = iso_now()
+    total_rows = 0
+    for sym, tx_code, fund, ccy in targets:
+        df = pd.DataFrame()
+        src = "tencent"
+        # Prefer BaoStock for A-shares if available locally, then supplement recent days from Tencent
+        if baostock_dir and not sym.startswith("hk.") and sym != "sz.159865":
+            bs_p = baostock_dir / f"{sym}.parquet"
+            if bs_p.is_file():
+                try:
+                    bdf = pd.read_parquet(bs_p)
+                    if not bdf.empty and "date" in bdf.columns and "close" in bdf.columns:
+                        bdf = bdf.copy()
+                        bdf["trade_date"] = pd.to_datetime(bdf["date"]).dt.strftime("%Y-%m-%d")
+                        bdf = bdf[bdf["trade_date"] >= (now_cst() - dt.timedelta(days=430)).strftime("%Y-%m-%d")]
+                        bdf["close"] = pd.to_numeric(bdf["close"], errors="coerce")
+                        bdf["open"] = pd.to_numeric(bdf.get("open"), errors="coerce")
+                        bdf["high"] = pd.to_numeric(bdf.get("high"), errors="coerce")
+                        bdf["low"] = pd.to_numeric(bdf.get("low"), errors="coerce")
+                        bdf["pct_chg"] = pd.to_numeric(bdf.get("pctChg"), errors="coerce")
+                        bdf["amount_yi"] = pd.to_numeric(bdf.get("amount"), errors="coerce") / 1e8
+                        bdf["pb_mrq"] = pd.to_numeric(bdf.get("pbMRQ"), errors="coerce") if "pbMRQ" in bdf.columns else np.nan
+                        bdf["adj_close"] = bdf["close"]
+                        df = bdf[["trade_date", "open", "high", "low", "close", "adj_close", "pct_chg", "amount_yi", "pb_mrq"]].dropna(subset=["close"])
+                        src = "baostock"
+                except Exception:
+                    df = pd.DataFrame()
+
+        try:
+            tdf = fetch_tx_daily_kline(sess, tx_code, n_days=420)
+            if not tdf.empty:
+                if df.empty:
+                    df = tdf.assign(pb_mrq=np.nan)
+                    src = "tencent"
+                else:
+                    # Use Tencent's hfq adj_close and fill any newer dates missing from BaoStock
+                    adj_map = dict(zip(tdf["trade_date"], tdf["adj_close"]))
+                    df["adj_close"] = df["trade_date"].map(adj_map).fillna(df["close"])
+                    extra = tdf[~tdf["trade_date"].isin(set(df["trade_date"]))].assign(pb_mrq=np.nan)
+                    if not extra.empty:
+                        df = pd.concat([df, extra], ignore_index=True).sort_values("trade_date")
+        except Exception as exc:
+            print(f"[market_daily] tx fetch error for {sym}: {exc}", file=sys.stderr)
+
+        if df.empty:
+            continue
+
+        fx = hkd_cny if ccy == "HKD" else 1.0
+        shares = fund.get("total_shares_yi") if fund else None
+        bvps_local = None
+        if fund:
+            bvps_local = fund.get("bvps_local") or ((fund.get("bvps_cny") / fx) if fund.get("bvps_cny") else None)
+
+        with conn:
+            for _, row in df.iterrows():
+                c = _to_float(row["close"])
+                ac = _to_float(row["adj_close"]) or c
+                if c is None:
+                    continue
+                pb = _to_float(row.get("pb_mrq"))
+                if (pb is None or pb <= 0) and bvps_local and bvps_local > 0:
+                    pb = c / bvps_local
+                mcap = (c * shares * fx) if shares else None
+                conn.execute(
+                    """
+                    INSERT INTO fact_market_daily (
+                        symbol, trade_date, open, high, low, close, adj_close,
+                        pct_chg, amount_yi, pb_mrq, total_mcap_yi, fx_rate_cny, data_source, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(symbol, trade_date) DO UPDATE SET
+                        open=excluded.open, high=excluded.high, low=excluded.low,
+                        close=excluded.close, adj_close=excluded.adj_close,
+                        pct_chg=excluded.pct_chg, amount_yi=COALESCE(excluded.amount_yi, fact_market_daily.amount_yi),
+                        pb_mrq=COALESCE(excluded.pb_mrq, fact_market_daily.pb_mrq),
+                        total_mcap_yi=excluded.total_mcap_yi, fx_rate_cny=excluded.fx_rate_cny,
+                        data_source=excluded.data_source, updated_at=excluded.updated_at
+                    """,
+                    (
+                        sym, row["trade_date"], _to_float(row.get("open")), _to_float(row.get("high")),
+                        _to_float(row.get("low")), c, ac, _to_float(row.get("pct_chg")),
+                        _to_float(row.get("amount_yi")), pb, mcap, fx, src, ts,
+                    ),
+                )
+                total_rows += 1
+        time.sleep(0.15)
+    return total_rows
+
+
+def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str, Any], force: bool = False) -> dict[str, Any]:
+    now = now_cst()
+    # Skip outside trading hours unless forced (manual smoke test)
+    if not force:
+        if now.weekday() >= 5:
+            return {"skipped": "weekend"}
+        hm = now.hour * 60 + now.minute
+        in_am = 9 * 60 + 25 <= hm <= 11 * 60 + 35
+        in_pm = 12 * 60 + 58 <= hm <= 15 * 60 + 10
+        if not (in_am or in_pm):
+            return {"skipped": "outside_trading_hours"}
+
+    run_id = new_run_id("market_intraday")
+    start_sync_log(conn, run_id, "market_intraday", "tencent_qt", 0.0)
+    try:
+        sess = direct_session()
+        code_map: dict[str, tuple[str, dict[str, Any] | None, str]] = {}
+        for b in cfg["benchmarks"]:
+            code_map[b["tx_code"]] = (b["symbol"], None, "CNY")
+        for e in cfg["entities"]:
+            if e["entity_type"] == "stock":
+                code_map[e["tx_quote_code"]] = (e["symbol"], e.get("fundamentals"), e.get("currency", "CNY"))
+
+        quotes = fetch_tx_realtime(sess, ["whHKDCNY"] + list(code_map.keys()))
+        archive_raw(data_dir, "market", "intraday_qt", run_id, quotes)
+        hkd_cny = (quotes.get("whHKDCNY") or {}).get("price") or 0.855
+
+        # Round slot_time to nearest 10-minute mark
+        slot_min = (now.minute // 10) * 10
+        slot_time = f"{now.hour:02d}:{slot_min:02d}"
+        trade_date = now.strftime("%Y-%m-%d")
+        cap_at = iso_now()
+
+        written = 0
+        with conn:
+            for tx_code, (sym, fund, ccy) in code_map.items():
+                q = quotes.get(tx_code)
+                if not q or q.get("price") is None or q["price"] <= 0:
+                    continue
+                # Extract actual trade_date from Tencent timestamp if available (e.g. 20261211161403)
+                tstr = str(q.get("time_str") or "").replace("-", "").replace("/", "")
+                q_date = f"{tstr[:4]}-{tstr[4:6]}-{tstr[6:8]}" if len(tstr) >= 8 and tstr[:8].isdigit() else trade_date
+                fx = hkd_cny if ccy == "HKD" else 1.0
+                px = q["price"]
+                pb_live = q.get("pb")
+                if (pb_live is None or pb_live <= 0) and fund:
+                    bvps = fund.get("bvps_local") or ((fund.get("bvps_cny") / fx) if fund.get("bvps_cny") else None)
+                    if bvps and bvps > 0:
+                        pb_live = px / bvps
+                mcap = (q["mcap_local_yi"] * fx) if q.get("mcap_local_yi") else (
+                    (px * fund["total_shares_yi"] * fx) if (fund and fund.get("total_shares_yi")) else None
+                )
+                conn.execute(
+                    """
+                    INSERT INTO fact_market_intraday (
+                        symbol, trade_date, slot_time, price, prev_close, pct_chg,
+                        pe_ttm, pb_live, mcap_yi_cny, fx_rate_cny, data_source, captured_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'tencent_qt', ?)
+                    ON CONFLICT(symbol, trade_date, slot_time) DO UPDATE SET
+                        price=excluded.price, prev_close=excluded.prev_close, pct_chg=excluded.pct_chg,
+                        pe_ttm=excluded.pe_ttm, pb_live=excluded.pb_live, mcap_yi_cny=excluded.mcap_yi_cny,
+                        fx_rate_cny=excluded.fx_rate_cny, captured_at=excluded.captured_at
+                    """,
+                    (sym, q_date, slot_time, px, q.get("prev_close"), q.get("pct_chg"), q.get("pe_ttm"), pb_live, mcap, fx, cap_at),
+                )
+                written += 1
+
+        finish_sync_log(conn, run_id, "success", requests_count=1, rows_written=written)
+        return {"run_id": run_id, "slot_time": slot_time, "written": written, "hkd_cny": hkd_cny}
+    except Exception as exc:
+        finish_sync_log(conn, run_id, "failed", error_summary=str(exc))
+        raise
+
+
+# ===================== 4:4:2 Robust Composite Engine =====================
+
+def compute_stratified_robust_z(
+    y: pd.Series,
+    is_trading_day: pd.Series,
+    win: int = ROLL_WIN,
+    min_total: int = MIN_BASE_TOTAL,
+    min_strat: int = MIN_STRAT_OBS,
+    cap: float = TANH_CAP,
+    sigma_floor: float = SIGMA_FLOOR,
+) -> pd.Series:
+    """Zero-lookahead stratified robust z-score with soft tanh clipping.
+
+    Splits the rolling [t-win, t-1] baseline into trading-day and non-trading-day pools
+    so weekend search dips do not generate false crash signals.
+    """
+    vals = y.to_numpy(dtype=float)
+    td = is_trading_day.to_numpy(dtype=bool)
+    n = len(vals)
+    out = np.full(n, np.nan, dtype=float)
+    for i in range(n):
+        if not np.isfinite(vals[i]):
+            continue
+        lo = max(0, i - win)
+        hist_v = vals[lo:i]
+        hist_td = td[lo:i]
+        valid_mask = np.isfinite(hist_v)
+        if valid_mask.sum() < min_total:
+            continue
+        same_mask = valid_mask & (hist_td == td[i])
+        base = hist_v[same_mask] if same_mask.sum() >= min_strat else hist_v[valid_mask]
+        med = float(np.median(base))
+        mad = float(np.median(np.abs(base - med)))
+        scale = max(1.4826 * mad, sigma_floor)
+        z = (vals[i] - med) / scale
+        out[i] = cap * math.tanh(z / cap)
+    return pd.Series(out, index=y.index)
+
+
+def compute_xhs_level(
+    s_score: pd.Series,
+    u_num: pd.Series,
+    e_num: pd.Series,
+    mode: str = "auto",
+) -> tuple[pd.Series, str]:
+    """Blend XHS PGY sub-metrics into a single positive level with sparse-keyword protection."""
+    valid_s = s_score.dropna()
+    use_sparse = False
+    if mode == "sparse":
+        use_sparse = True
+    elif mode == "auto" and len(valid_s) > 0:
+        u_zero_rate = float((u_num.reindex(valid_s.index).fillna(0.0) <= 0).mean())
+        e_zero_rate = float((e_num.reindex(valid_s.index).fillna(0.0) <= 0).mean())
+        if u_zero_rate > 0.40 or e_zero_rate > 0.40:
+            use_sparse = True
+
+    if use_sparse:
+        # Sparse fallback (e.g. Dekang HK): prioritize searchScore, keep userNum lightly if present
+        u_clean = u_num.fillna(0.0).clip(lower=0.0)
+        s_clean = s_score.clip(lower=0.0)
+        if float((u_clean.reindex(valid_s.index) <= 0).mean()) > 0.60 if len(valid_s) else True:
+            lvl = s_clean + KAPPA
+        else:
+            lvl = np.exp(0.85 * np.log(s_clean + KAPPA) + 0.15 * np.log(u_clean + KAPPA))
+        lvl = lvl.where(s_score.notna())
+        return lvl, "sparse"
+
+    # Normal geometric blend: 0.50 searchScore + 0.30 userNum + 0.20 engageNum
+    both_ok = s_score.notna() & u_num.notna() & e_num.notna()
+    log_sum = (
+        0.50 * np.log(s_score.clip(lower=0.0) + KAPPA)
+        + 0.30 * np.log(u_num.clip(lower=0.0) + KAPPA)
+        + 0.20 * np.log(e_num.clip(lower=0.0) + KAPPA)
+    )
+    lvl = np.exp(log_sum).where(both_ok)
+    return lvl, "normal"
+
+
+def estimate_corr_matrix(z_df: pd.DataFrame, default_rho: float = DEFAULT_RHO) -> np.ndarray:
+    cols = ["xhs", "douyin", "em"]
+    R = np.full((3, 3), default_rho, dtype=float)
+    np.fill_diagonal(R, 1.0)
+    tail = z_df[cols].tail(CORR_WIN)
+    for i in range(3):
+        for j in range(i + 1, 3):
+            pair = tail[[cols[i], cols[j]]].dropna()
+            if len(pair) >= 25:
+                c = float(pair.iloc[:, 0].corr(pair.iloc[:, 1]))
+                if math.isfinite(c):
+                    c = max(-0.2, min(0.85, c))
+                    R[i, j] = R[j, i] = c
+    # Ensure positive definiteness
+    eigvals = np.linalg.eigvalsh(R)
+    if eigvals.min() <= 0.05:
+        R = np.full((3, 3), default_rho, dtype=float)
+        np.fill_diagonal(R, 1.0)
+    return R
+
+
+def combine_442(
+    z_df: pd.DataFrame,
+    source_mask: dict[str, Any],
+    weights: tuple[float, float, float] = (0.4, 0.4, 0.2),
+    R: np.ndarray | None = None,
+    entity_type: str = "stock",
+) -> pd.DataFrame:
+    """Compute 4:4:2 composite H, Score, coverage, badge, and per-source contributions."""
+    w_base = np.array(weights, dtype=float)
+    if R is None:
+        R = estimate_corr_matrix(z_df)
+    src_keys = ["xhs", "douyin", "em"]
+    label_map = {"xhs": "小红书", "douyin": "抖音", "em": "东财"}
+
+    rows = []
+    for idx, row in z_df[src_keys].iterrows():
+        v = np.array([row["xhs"], row["douyin"], row["em"]], dtype=float)
+        allowed = np.array([bool(source_mask.get(k, 1)) for k in src_keys], dtype=bool)
+        valid = np.isfinite(v) & allowed
+
+        missing_reasons = {}
+        for k, ok, al in zip(src_keys, valid, allowed):
+            if not al:
+                missing_reasons[k] = "unsupported" if entity_type == "stock" else "not_applicable"
+            elif not ok:
+                missing_reasons[k] = "missing_or_warmup"
+
+        if not valid.any():
+            rows.append((np.nan, np.nan, 0.0, "暂无数据", np.nan, np.nan, np.nan, json.dumps(missing_reasons, ensure_ascii=False)))
+            continue
+
+        wt = np.where(valid, w_base, 0.0)
+        cov = float(wt.sum())
+        wt = wt / cov
+        denom = float(math.sqrt(max(float(wt @ R @ wt), 1e-6)))
+        h_val = float(np.nansum(wt * np.where(valid, v, 0.0)) / denom)
+        score = 100.0 * norm_cdf(h_val)
+        contribs = [(float(wt[i] * v[i] / denom) if valid[i] else np.nan) for i in range(3)]
+
+        # Build honest coverage badge
+        if entity_type == "sector_kw":
+            n_ok = int(valid[0]) + int(valid[1])
+            badge = "2/2 社媒源" if n_ok == 2 else f"{n_ok}/2 社媒源"
+        else:
+            n_ok = int(valid.sum())
+            if n_ok == 3:
+                badge = "3/3 源"
+            else:
+                miss_lbl = "、".join(label_map[k] for k, ok in zip(src_keys, valid) if not ok)
+                badge = f"{n_ok}/3 源 · 缺{miss_lbl}"
+
+        rows.append((h_val, score, cov, badge, contribs[0], contribs[1], contribs[2], json.dumps(missing_reasons, ensure_ascii=False)))
+
+    return pd.DataFrame(
+        rows,
+        index=z_df.index,
+        columns=["composite_h", "composite_score", "source_coverage", "coverage_badge", "contrib_xhs", "contrib_dy", "contrib_em", "missing_reasons_json"],
+    )
+
+
+def recompute_all_composites(conn: sqlite3.Connection, cfg: dict[str, Any]) -> int:
+    algo_ver = cfg["algo_version"]
+    weights = (cfg["weights"]["xhs"], cfg["weights"]["douyin"], cfg["weights"]["em"])
+
+    # Trading calendar from HS300 daily market records
+    td_rows = conn.execute("SELECT trade_date FROM fact_market_daily WHERE symbol='sh.000300'").fetchall()
+    trading_dates = {r["trade_date"] for r in td_rows}
+
+    ts = iso_now()
+    total_written = 0
+    for ent in cfg["entities"]:
+        ent_id = ent["entity_id"]
+        src_mask = ent["source_mask"]
+        q = conn.execute(
+            """
+            SELECT source, metric, obs_date, value, note_text
+            FROM fact_heat_daily
+            WHERE entity_id=? AND is_latest=1 AND quality_flag IN ('ok', 'carried_over')
+              AND obs_date < ?
+            ORDER BY obs_date
+            """,
+            (ent_id, now_cst().strftime("%Y-%m-%d")),
+        ).fetchall()
+        if not q:
+            continue
+
+        raw_df = pd.DataFrame([dict(r) for r in q])
+        min_d = raw_df["obs_date"].min()
+        max_d = raw_df["obs_date"].max()
+        dates = pd.date_range(min_d, max_d, freq="D").strftime("%Y-%m-%d")
+        idx = pd.Index(dates, name="obs_date")
+        is_td = pd.Series(
+            [(d in trading_dates) if trading_dates else (dt.date.fromisoformat(d).weekday() < 5) for d in dates],
+            index=idx,
+        )
+
+        def _series(src: str, metric: str) -> pd.Series:
+            sub = raw_df[(raw_df["source"] == src) & (raw_df["metric"] == metric)]
+            if sub.empty:
+                return pd.Series(np.nan, index=idx, dtype=float)
+            s = sub.drop_duplicates("obs_date", keep="last").set_index("obs_date")["value"].astype(float)
+            return s.reindex(idx)
+
+        # Peak notes from Douyin top_point_list
+        note_sub = raw_df[raw_df["note_text"].notna() & (raw_df["note_text"] != "")]
+        note_map = dict(zip(note_sub["obs_date"], note_sub["note_text"])) if not note_sub.empty else {}
+
+        # 1) XHS level & z
+        s_score = _series("xhs_pgy", "search_score")
+        u_num = _series("xhs_pgy", "user_num")
+        e_num = _series("xhs_pgy", "engage_num")
+        xhs_lvl, xhs_mode = compute_xhs_level(s_score, u_num, e_num, mode=src_mask.get("xhs_mode", "auto"))
+        xhs_med = xhs_lvl.shift(1).rolling(ROLL_WIN, min_periods=MIN_BASE_TOTAL).median()
+        xhs_idx = 100.0 * xhs_lvl / xhs_med
+        xhs_z = compute_stratified_robust_z(np.log(xhs_lvl), is_td)
+
+        # 2) Douyin level & z
+        dy_raw = _series("douyin_idx", "hot_index")
+        dy_lvl = (dy_raw.clip(lower=0.0) + KAPPA).where(dy_raw.notna())
+        dy_z = compute_stratified_robust_z(np.log(dy_lvl), is_td)
+
+        # 3) EastMoney rank (cross-market pool normalized) & z
+        em_rank = _series("em_rank", "rank")
+        em_pool = _series("em_rank", "pool_size").ffill().bfill()
+        default_pool = 2814.0 if ent.get("em_pool_type") == "hk_us" else 5660.0
+        em_pool = em_pool.fillna(default_pool)
+        # Allow max 3-day weekend carry-over on EM rank (zero lookahead)
+        em_rank_filled = em_rank.ffill(limit=3)
+        em_pct_rank = (em_rank_filled / em_pool).where(em_rank_filled.notna())
+        y_em = (-np.log(em_pct_rank.clip(lower=1e-6))).where(em_pct_rank.notna())
+        em_z = compute_stratified_robust_z(y_em, is_td)
+
+        z_df = pd.DataFrame({"xhs": xhs_z, "douyin": dy_z, "em": em_z}, index=idx)
+        R = estimate_corr_matrix(z_df)
+        comp = combine_442(z_df, src_mask, weights=weights, R=R, entity_type=ent["entity_type"])
+
+        with conn:
+            conn.execute(
+                "DELETE FROM fact_heat_composite WHERE entity_id=? AND algo_version=?",
+                (ent_id, algo_ver),
+            )
+            for d in dates:
+                c_row = comp.loc[d]
+                conn.execute(
+                    """
+                    INSERT INTO fact_heat_composite (
+                        entity_id, obs_date, algo_version,
+                        xhs_level, xhs_idx, xhs_mode, xhs_z,
+                        dy_level, dy_z,
+                        em_rank, em_pool_size, em_pct_rank, em_post_cnt, em_z,
+                        composite_h, composite_score, source_coverage, coverage_badge,
+                        contrib_xhs, contrib_dy, contrib_em, missing_reasons_json, peak_note, computed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ent_id, d, algo_ver,
+                        _to_float(xhs_lvl.loc[d]), _to_float(xhs_idx.loc[d]), xhs_mode, _to_float(xhs_z.loc[d]),
+                        _to_float(dy_lvl.loc[d]), _to_float(dy_z.loc[d]),
+                        int(em_rank_filled.loc[d]) if pd.notna(em_rank_filled.loc[d]) else None,
+                        int(em_pool.loc[d]) if pd.notna(em_pool.loc[d]) else None,
+                        _to_float(em_pct_rank.loc[d]),
+                        _to_float(em_z.loc[d]),
+                        _to_float(c_row["composite_h"]), _to_float(c_row["composite_score"]),
+                        float(c_row["source_coverage"]), str(c_row["coverage_badge"]),
+                        _to_float(c_row["contrib_xhs"]), _to_float(c_row["contrib_dy"]), _to_float(c_row["contrib_em"]),
+                        str(c_row["missing_reasons_json"]), note_map.get(d), ts,
+                    ),
+                )
+                total_written += 1
+    return total_written
+
+
+# ===================== Static Lean Export (heat-v2.json + manifest.json) =====================
+
+def _trailing_pct(closes: list[float | None], lookback: int) -> float | None:
+    valid = [c for c in closes if c is not None and c > 0]
+    if len(valid) <= lookback:
+        return None
+    return (valid[-1] / valid[-1 - lookback] - 1.0) * 100.0
+
+
+def _relative_strength(stock_s: pd.Series, bench_s: pd.Series, lookback: int = 20) -> float | None:
+    both = pd.DataFrame({"s": stock_s, "b": bench_s}).dropna()
+    if len(both) <= lookback:
+        return None
+    s0, s1 = float(both["s"].iloc[-1 - lookback]), float(both["s"].iloc[-1])
+    b0, b1 = float(both["b"].iloc[-1 - lookback]), float(both["b"].iloc[-1])
+    if s0 <= 0 or b0 <= 0:
+        return None
+    return (s1 / s0) / (b1 / b0) - 1.0
+
+
+def _detect_peaks(
+    dates: list[str],
+    h_vals: list[float | None],
+    score_vals: list[float | None],
+    notes: list[str | None],
+    stock_adj: dict[str, float],
+    sector_adj: dict[str, float],
+    max_peaks: int = 3,
+    min_h: float = 1.6,
+    min_gap: int = 5,
+) -> list[dict[str, Any]]:
+    cands = []
+    n = len(dates)
+    for i in range(n):
+        hv = h_vals[i]
+        if hv is None or hv < min_h:
+            continue
+        left = h_vals[i - 1] if i > 0 and h_vals[i - 1] is not None else -99.0
+        right = h_vals[i + 1] if i + 1 < n and h_vals[i + 1] is not None else -99.0
+        if hv >= left and hv >= right:
+            cands.append((hv, i))
+    cands.sort(reverse=True)
+    chosen: list[int] = []
+    for _, i in cands:
+        if all(abs(i - j) >= min_gap for j in chosen):
+            chosen.append(i)
+        if len(chosen) >= max_peaks:
+            break
+    chosen.sort()
+
+    td_sorted = sorted(set(stock_adj.keys()) & set(sector_adj.keys()))
+    peaks = []
+    for i in chosen:
+        d = dates[i]
+        # Find nearest trading day >= d
+        td_idx = next((k for k, td in enumerate(td_sorted) if td >= d), None)
+        rs_same = None
+        rs_post5 = None
+        if td_idx is not None and td_idx > 0:
+            t0, t_prev = td_sorted[td_idx], td_sorted[td_idx - 1]
+            rs_same = (stock_adj[t0] / stock_adj[t_prev]) / (sector_adj[t0] / sector_adj[t_prev]) - 1.0
+            if td_idx + 5 < len(td_sorted):
+                t5 = td_sorted[td_idx + 5]
+                rs_post5 = (stock_adj[t5] / stock_adj[t0]) / (sector_adj[t5] / sector_adj[t0]) - 1.0
+        peaks.append({
+            "date": d,
+            "h_sigma": _r(h_vals[i], 2),
+            "score": _r(score_vals[i], 1),
+            "note": notes[i],
+            "rs_same_sector": _r(rs_same, 4),
+            "rs_post5d_sector": _r(rs_post5, 4),
+        })
+    return peaks
+
+
+def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: Path) -> dict[str, Any]:
+    algo_ver = cfg["algo_version"]
+    # Build unified 370-day calendar ending at latest available heat or market date
+    max_h = conn.execute("SELECT MAX(obs_date) FROM fact_heat_composite WHERE algo_version=?", (algo_ver,)).fetchone()[0]
+    max_m = conn.execute("SELECT MAX(trade_date) FROM fact_market_daily").fetchone()[0]
+    end_d = max(d for d in (max_h, max_m) if d)
+    start_d = (dt.date.fromisoformat(end_d) - dt.timedelta(days=365)).isoformat()
+    cal = pd.date_range(start_d, end_d, freq="D").strftime("%Y-%m-%d").tolist()
+
+    def _load_mkt(sym: str) -> pd.DataFrame:
+        rows = conn.execute(
+            "SELECT trade_date, close, adj_close, pct_chg, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
+            (sym, start_d),
+        ).fetchall()
+        return pd.DataFrame([dict(r) for r in rows]) if rows else pd.DataFrame()
+
+    # Benchmarks
+    hs300_df = _load_mkt("sh.000300")
+    trading_set = set(hs300_df["trade_date"]) if not hs300_df.empty else set()
+    bench_out: dict[str, Any] = {
+        "dates": cal,
+        "is_trading_day": [d in trading_set for d in cal],
+    }
+    bench_adj_series: dict[str, pd.Series] = {}
+    for b in cfg["benchmarks"]:
+        bdf = _load_mkt(b["symbol"])
+        cmap = dict(zip(bdf["trade_date"], bdf["close"])) if not bdf.empty else {}
+        amap = dict(zip(bdf["trade_date"], bdf["adj_close"])) if not bdf.empty else {}
+        pmap = dict(zip(bdf["trade_date"], bdf["pct_chg"])) if not bdf.empty else {}
+        closes = [_r(cmap.get(d), 3) for d in cal]
+        adjs = [_r(amap.get(d), 3) for d in cal]
+        bench_adj_series[b["key"]] = pd.Series([amap.get(d) for d in cal], index=cal, dtype=float)
+        latest_row = bdf.iloc[-1] if not bdf.empty else None
+        bench_out[b["key"]] = {
+            "name": b["name"],
+            "symbol": b["symbol"],
+            "tx_code": b["tx_code"],
+            "basis_note": b["basis_note"],
+            "latest_date": str(latest_row["trade_date"]) if latest_row is not None else None,
+            "latest_close": _r(_to_float(latest_row["close"]), 3) if latest_row is not None else None,
+            "pct_1d": _r(_to_float(latest_row["pct_chg"]), 2) if latest_row is not None else None,
+            "pct_5d": _r(_trailing_pct(adjs, 5), 2),
+            "pct_20d": _r(_trailing_pct(adjs, 20), 2),
+            "close": closes,
+            "adj_close": adjs,
+        }
+
+    # Latest FX rate from HK daily or intraday
+    fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_intraday WHERE symbol='hk.02419' ORDER BY trade_date DESC, slot_time DESC LIMIT 1").fetchone()
+    if not fx_row:
+        fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_daily WHERE symbol='hk.02419' ORDER BY trade_date DESC LIMIT 1").fetchone()
+    hkd_cny = float(fx_row["fx_rate_cny"]) if fx_row and fx_row["fx_rate_cny"] else 0.8531
+
+    # Source watermarks
+    def _wm(src: str) -> str | None:
+        r = conn.execute("SELECT MAX(obs_date) FROM fact_heat_daily WHERE source=? AND is_latest=1 AND quality_flag='ok'", (src,)).fetchone()
+        return r[0] if r else None
+
+    wm_xhs, wm_dy, wm_em = _wm("xhs_pgy"), _wm("douyin_idx"), _wm("em_rank")
+    wm_intra_row = conn.execute("SELECT trade_date, slot_time FROM fact_market_intraday ORDER BY trade_date DESC, slot_time DESC LIMIT 1").fetchone()
+    wm_intra = f"{wm_intra_row['trade_date']} {wm_intra_row['slot_time']} CST" if wm_intra_row else None
+
+    # Entities payload
+    entities_out = []
+    sector_adj_map = {d: float(v) for d, v in bench_adj_series["hog_sector"].dropna().items()}
+    for ent in sorted(cfg["entities"], key=lambda x: x["display_order"]):
+        ent_id = ent["entity_id"]
+        c_rows = conn.execute(
+            """
+            SELECT * FROM fact_heat_composite
+            WHERE entity_id=? AND algo_version=? AND obs_date>=?
+            ORDER BY obs_date
+            """,
+            (ent_id, algo_ver, start_d),
+        ).fetchall()
+        cmap = {r["obs_date"]: dict(r) for r in c_rows}
+
+        # Raw XHS search_score for detail reference
+        raw_xhs_rows = conn.execute(
+            "SELECT obs_date, value FROM fact_heat_daily WHERE entity_id=? AND source='xhs_pgy' AND metric='search_score' AND is_latest=1 AND obs_date>=?",
+            (ent_id, start_d),
+        ).fetchall()
+        xhs_raw_map = {r["obs_date"]: _to_float(r["value"]) for r in raw_xhs_rows}
+
+        mdf = _load_mkt(ent["symbol"]) if ent.get("symbol") else pd.DataFrame()
+        m_close_map = dict(zip(mdf["trade_date"], mdf["close"])) if not mdf.empty else {}
+        m_adj_map = dict(zip(mdf["trade_date"], mdf["adj_close"])) if not mdf.empty else {}
+        m_pct_map = dict(zip(mdf["trade_date"], mdf["pct_chg"])) if not mdf.empty else {}
+
+        s_score = [_r(cmap[d]["composite_score"], 1) if d in cmap else None for d in cal]
+        s_h = [_r(cmap[d]["composite_h"], 2) if d in cmap else None for d in cal]
+        s_cov = [_r(cmap[d]["source_coverage"], 2) if d in cmap else None for d in cal]
+        s_xhs_z = [_r(cmap[d]["xhs_z"], 2) if d in cmap else None for d in cal]
+        s_dy_z = [_r(cmap[d]["dy_z"], 2) if d in cmap else None for d in cal]
+        s_em_z = [_r(cmap[d]["em_z"], 2) if d in cmap else None for d in cal]
+        s_xhs_idx = [_r(cmap[d]["xhs_idx"], 1) if d in cmap else None for d in cal]
+        s_dy_lvl = [_r(cmap[d]["dy_level"] - KAPPA, 0) if (d in cmap and cmap[d]["dy_level"] is not None) else None for d in cal]
+        s_em_rank = [cmap[d]["em_rank"] if d in cmap else None for d in cal]
+        s_notes = [cmap[d]["peak_note"] if d in cmap else None for d in cal]
+        s_adj = [_r(m_adj_map.get(d), 3) for d in cal]
+        s_close = [_r(m_close_map.get(d), 3) for d in cal]
+        s_pct = [_r(m_pct_map.get(d), 2) for d in cal]
+
+        # Latest settled composite observation: prefer latest date with full expected coverage
+        sm = ent["source_mask"]
+        exp_cov = (
+            (cfg["weights"]["xhs"] if sm.get("xhs") else 0.0)
+            + (cfg["weights"]["douyin"] if sm.get("douyin") else 0.0)
+            + (cfg["weights"]["em"] if sm.get("em") else 0.0)
+        )
+        valid_c = [cmap[d] for d in cal if d in cmap and cmap[d]["composite_h"] is not None]
+        full_c = [c for c in valid_c if c["source_coverage"] >= exp_cov - 1e-6]
+        lat_c = full_c[-1] if full_c else (valid_c[-1] if valid_c else (dict(c_rows[-1]) if c_rows else None))
+        lat_m = mdf.iloc[-1] if not mdf.empty else None
+
+        # Relative strength (20 trading days)
+        stock_adj_s = pd.Series([m_adj_map.get(d) for d in cal], index=cal, dtype=float)
+        rs_sec = _relative_strength(stock_adj_s, bench_adj_series["hog_sector"], 20) if ent["entity_type"] == "stock" else None
+        rs_hs = _relative_strength(stock_adj_s, bench_adj_series["hs300"], 20) if ent["entity_type"] == "stock" else None
+
+        # Descriptive heat vs excess-return divergence
+        div_tag = None
+        if lat_c and lat_c["composite_h"] is not None and rs_sec is not None:
+            if lat_c["composite_h"] >= 1.5 and rs_sec < 0:
+                div_tag = "有热无价"
+            elif lat_c["composite_h"] <= 0.0 and rs_sec > 0.05:
+                div_tag = "无热有价"
+
+        # Previous day EM rank change
+        em_chg = None
+        if len(valid_c) >= 2 and valid_c[-1].get("em_rank") and valid_c[-2].get("em_rank"):
+            em_chg = int(valid_c[-2]["em_rank"] - valid_c[-1]["em_rank"])  # positive = improved
+
+        # Valuation block (live recalculated from latest close + audited fundamentals)
+        val_block = None
+        fund = ent.get("fundamentals")
+        if fund:
+            fx = hkd_cny if ent.get("currency") == "HKD" else 1.0
+            px_now = _to_float(lat_m["close"]) if lat_m is not None else None
+            bvps_local = fund.get("bvps_local") or ((fund.get("bvps_cny") / fx) if fund.get("bvps_cny") else None)
+            pb_now = (px_now / bvps_local) if (px_now and bvps_local and bvps_local > 0) else None
+            mcap_cny = (px_now * fund["total_shares_yi"] * fx) if (px_now and fund.get("total_shares_yi")) else None
+            ev_cny = (mcap_cny + fund["net_debt_yi"]) if (mcap_cny is not None and fund.get("net_debt_yi") is not None) else None
+            heads = fund.get("run_rate_heads_wan")
+            ev_per_head = (ev_cny * 1e4 / heads) if (ev_cny and heads) else None
+            mcap_per_head = (mcap_cny * 1e4 / heads) if (mcap_cny and heads) else None
+            val_block = {
+                **fund,
+                "bvps_local": _r(bvps_local, 2),
+                "pb_latest": _r(pb_now, 2),
+                "mcap_yi_cny": _r(mcap_cny, 2),
+                "ev_yi_cny": _r(ev_cny, 2),
+                "mcap_per_head_yuan": _r(mcap_per_head, 0),
+                "ev_per_head_yuan": _r(ev_per_head, 0),
+            }
+
+        # Latest intraday trajectory stored in SQLite
+        intra_rows = conn.execute(
+            """
+            SELECT trade_date, slot_time, price, pct_chg FROM fact_market_intraday
+            WHERE symbol=? AND trade_date=(SELECT MAX(trade_date) FROM fact_market_intraday WHERE symbol=?)
+            ORDER BY slot_time
+            """,
+            (ent.get("symbol") or "", ent.get("symbol") or ""),
+        ).fetchall()
+        intra_block = {
+            "trade_date": intra_rows[0]["trade_date"],
+            "slots": [r["slot_time"] for r in intra_rows],
+            "prices": [_r(r["price"], 3) for r in intra_rows],
+            "pct_chg": [_r(r["pct_chg"], 2) for r in intra_rows],
+        } if intra_rows else None
+
+        # Peaks in last 180 days (or available history)
+        peaks = _detect_peaks(
+            cal[-180:], s_h[-180:], s_score[-180:], s_notes[-180:],
+            {d: float(v) for d, v in m_adj_map.items() if v},
+            sector_adj_map,
+        )
+
+        # Coverage badge for entity
+        sm = ent["source_mask"]
+        if ent["entity_type"] == "sector_kw":
+            static_badge = "2/2 社媒源"
+        elif sm.get("xhs") and sm.get("douyin") and sm.get("em"):
+            static_badge = "3/3 源"
+        else:
+            miss = [lbl for k, lbl in (("xhs", "小红书"), ("douyin", "抖音"), ("em", "东财")) if not sm.get(k)]
+            static_badge = f"{3 - len(miss)}/3 源 · 缺{'、'.join(miss)}"
+
+        entities_out.append({
+            "entity_id": ent_id,
+            "tier": ent["tier"],
+            "display_order": ent["display_order"],
+            "entity_type": ent["entity_type"],
+            "name": ent["name"],
+            "tagline": ent["tagline"],
+            "symbol": ent.get("symbol"),
+            "tx_quote_code": ent.get("tx_quote_code"),
+            "currency": ent.get("currency", "CNY"),
+            "em_pool_type": ent.get("em_pool_type"),
+            "source_mask": sm,
+            "static_badge": static_badge,
+            "coverage": _r(lat_c["source_coverage"], 2) if lat_c else 0.0,
+            "coverage_badge": lat_c["coverage_badge"] if lat_c else static_badge,
+            "latest": {
+                "heat_date": lat_c["obs_date"] if lat_c else None,
+                "score": _r(lat_c["composite_score"], 1) if lat_c else None,
+                "h_sigma": _r(lat_c["composite_h"], 2) if lat_c else None,
+                "xhs_idx": _r(lat_c["xhs_idx"], 1) if lat_c else None,
+                "xhs_raw_score": _r(xhs_raw_map.get(lat_c["obs_date"]), 0) if lat_c else None,
+                "xhs_mode": lat_c["xhs_mode"] if lat_c else None,
+                "xhs_z": _r(lat_c["xhs_z"], 2) if lat_c else None,
+                "dy_idx": _r(lat_c["dy_level"] - KAPPA, 0) if (lat_c and lat_c["dy_level"] is not None) else None,
+                "dy_z": _r(lat_c["dy_z"], 2) if lat_c else None,
+                "em_rank": lat_c["em_rank"] if lat_c else None,
+                "em_pool_size": lat_c["em_pool_size"] if lat_c else None,
+                "em_pct_rank": _r(lat_c["em_pct_rank"], 4) if lat_c else None,
+                "em_rank_chg_1d": em_chg,
+                "em_z": _r(lat_c["em_z"], 2) if lat_c else None,
+                "contrib_xhs": _r(lat_c["contrib_xhs"], 2) if lat_c else None,
+                "contrib_dy": _r(lat_c["contrib_dy"], 2) if lat_c else None,
+                "contrib_em": _r(lat_c["contrib_em"], 2) if lat_c else None,
+                "price_date": str(lat_m["trade_date"]) if lat_m is not None else None,
+                "close": _r(_to_float(lat_m["close"]), 3) if lat_m is not None else None,
+                "pct_1d": _r(_to_float(lat_m["pct_chg"]), 2) if lat_m is not None else None,
+                "rs_20d_sector": _r(rs_sec, 4),
+                "rs_20d_hs300": _r(rs_hs, 4),
+                "divergence_tag": div_tag,
+            },
+            "valuation": val_block,
+            "peaks": peaks,
+            "series": {
+                "dates": cal,
+                "score": s_score,
+                "h": s_h,
+                "coverage": s_cov,
+                "xhs_z": s_xhs_z,
+                "dy_z": s_dy_z,
+                "em_z": s_em_z,
+                "xhs_idx": s_xhs_idx,
+                "dy_idx": s_dy_lvl,
+                "em_rank": s_em_rank,
+                "close": s_close,
+                "adj_close": s_adj,
+                "pct_chg": s_pct,
+                "peak_note": s_notes,
+            },
+            "intraday_last": intra_block,
+        })
+
+    payload = {
+        "schema_version": cfg["schema_version"],
+        "algo_version": algo_ver,
+        "meta": {
+            "updated_at": iso_now(),
+            "updated_display": now_cst().strftime("%Y-%m-%d %H:%M CST"),
+            "weights": cfg["weights"],
+            "headline_thesis": cfg["headline_thesis"],
+            "schedule_summary": cfg["schedule"]["summary"],
+            "hkd_cny_rate": _r(hkd_cny, 4),
+            "sources_status": {
+                "xhs_pgy": {"label": "小红书 · 蒲公英", "latest_date": wm_xhs, "status": "ok" if wm_xhs else "missing"},
+                "douyin_idx": {"label": "抖音指数", "latest_date": wm_dy, "status": "ok" if wm_dy else "missing"},
+                "em_rank": {"label": "东财人气", "latest_date": wm_em, "status": "ok" if wm_em else "missing"},
+            },
+        },
+        "benchmarks": bench_out,
+        "entities": entities_out,
+        "events": cfg.get("events", []),
+    }
+
+    # Write fixed filename data/heat-v2.json + lean manifest.json (zero repo bloat!)
+    data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    digest = sha256_bytes(data_bytes)
+    export_dir.mkdir(parents=True, exist_ok=True)
+    atomic_write_bytes(export_dir / "heat-v2.json", data_bytes)
+
+    qt_symbols = ["whHKDCNY"] + [b["tx_code"] for b in cfg["benchmarks"]] + [
+        e["tx_quote_code"] for e in cfg["entities"] if e["entity_type"] == "stock"
+    ]
+    manifest = {
+        "schema_version": cfg["schema_version"],
+        "algo_version": algo_ver,
+        "published_at": payload["meta"]["updated_at"],
+        "published_display": payload["meta"]["updated_display"],
+        "data_file": "heat-v2.json",
+        "sha256": digest,
+        "short_hash": digest[:12],
+        "bytes": len(data_bytes),
+        "watermarks": {
+            "xhs_pgy": wm_xhs,
+            "douyin_idx": wm_dy,
+            "em_rank": wm_em,
+            "market_daily": max_m,
+            "market_intraday": wm_intra,
+        },
+        "realtime_config": {
+            "provider": "tencent_qt_cors",
+            "endpoint": TX_QT_URL,
+            "encoding": "gbk",
+            "poll_interval_sec": cfg["schedule"]["intraday_interval_min"] * 60,
+            "symbols": qt_symbols,
+        },
+    }
+    atomic_write_bytes(export_dir / "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+    return manifest
+
+
+# ===================== Backup (Online SQLite + GFS) & Restore Verify =====================
+
+def run_backup(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str, Any], verify_restore: bool = False) -> dict[str, Any]:
+    today = now_cst()
+    ymd = today.strftime("%Y%m%d")
+    run_id = new_run_id("backup")
+    start_sync_log(conn, run_id, "backup", "sqlite_gfs", 0.0)
+
+    with tempfile.TemporaryDirectory(prefix="pig_heat_bak_") as tmp:
+        tmp_dir = Path(tmp)
+        snap_db = tmp_dir / "pig_heat.sqlite3"
+        dst = sqlite3.connect(str(snap_db))
+        try:
+            conn.backup(dst)
+            dst.commit()
+        finally:
+            dst.close()
+
+        # Verify integrity on snapshot before archiving
+        chk_conn = sqlite3.connect(str(snap_db))
+        try:
+            res = chk_conn.execute("PRAGMA integrity_check;").fetchone()[0]
+            if res != "ok":
+                raise RuntimeError(f"Snapshot integrity_check failed: {res}")
+        finally:
+            chk_conn.close()
+
+        # Export CSV.gz partitions for off-site lightweight archival
+        exp_day = data_dir / "exports" / f"dt={today.strftime('%Y-%m-%d')}"
+        exp_day.mkdir(parents=True, exist_ok=True)
+        for tbl in ("fact_heat_daily", "fact_heat_composite", "fact_market_daily", "fact_market_intraday"):
+            df = pd.read_sql_query(f"SELECT * FROM {tbl}", conn)
+            buf = df.to_csv(index=False).encode("utf-8")
+            atomic_write_bytes(exp_day / f"{tbl}.csv.gz", gzip.compress(buf, compresslevel=6))
+
+        # Package daily snapshot tar.gz
+        daily_arc = data_dir / "backups" / "daily" / f"pig-heat-{ymd}.tar.gz"
+        tmp_arc = tmp_dir / f"pig-heat-{ymd}.tar.gz"
+        with tarfile.open(tmp_arc, "w:gz") as tf:
+            tf.add(snap_db, arcname="pig_heat.sqlite3")
+        arc_bytes = tmp_arc.read_bytes()
+        arc_sha = sha256_bytes(arc_bytes)
+        atomic_write_bytes(daily_arc, arc_bytes)
+        atomic_write_bytes(daily_arc.with_suffix(".gz.sha256"), f"{arc_sha}  {daily_arc.name}\n".encode("utf-8"))
+
+        # GFS promotion: Sunday -> weekly, Day 1 -> monthly
+        if today.weekday() == 6:
+            shutil.copy2(daily_arc, data_dir / "backups" / "weekly" / daily_arc.name)
+        if today.day == 1:
+            shutil.copy2(daily_arc, data_dir / "backups" / "monthly" / daily_arc.name)
+
+        # GFS retention pruning (30 daily, 26 weekly, monthly permanent)
+        for folder, keep in ((data_dir / "backups/daily", 30), (data_dir / "backups/weekly", 26)):
+            arcs = sorted(folder.glob("pig-heat-*.tar.gz"))
+            for old in arcs[:-keep]:
+                old.unlink(missing_ok=True)
+                old.with_suffix(".gz.sha256").unlink(missing_ok=True)
+
+        restore_result = None
+        if verify_restore:
+            restore_dir = tmp_dir / "restore_test"
+            restore_dir.mkdir()
+            with tarfile.open(daily_arc, "r:gz") as tf:
+                tf.extractall(restore_dir)
+            rconn = open_db(restore_dir / "pig_heat.sqlite3")
+            try:
+                ic = rconn.execute("PRAGMA integrity_check;").fetchone()[0]
+                assert ic == "ok", f"Restore integrity failed: {ic}"
+                recomputed = recompute_all_composites(rconn, cfg)
+                # Compare restored composite count & latest H with live DB
+                live_cnt = conn.execute("SELECT COUNT(*) FROM fact_heat_composite WHERE composite_h IS NOT NULL").fetchone()[0]
+                rest_cnt = rconn.execute("SELECT COUNT(*) FROM fact_heat_composite WHERE composite_h IS NOT NULL").fetchone()[0]
+                assert live_cnt == rest_cnt, f"Composite count mismatch: live={live_cnt} vs restored={rest_cnt}"
+                restore_result = {"integrity": ic, "recomputed_rows": recomputed, "non_null_composite_match": live_cnt}
+            finally:
+                rconn.close()
+
+    finish_sync_log(conn, run_id, "success", manifest_sha256=arc_sha)
+    return {"backup_file": str(daily_arc), "sha256": arc_sha, "bytes": len(arc_bytes), "restore_verify": restore_result}
+
+
+# ===================== Seed Existing Zero-Cost Samples =====================
+
+def seed_existing_samples(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    cfg: dict[str, Any],
+    v1_local_dir: Path | None,
+    xhs_3stocks_json: Path | None,
+) -> dict[str, Any]:
+    """Import already-paid XHS 91-day data on disk into SQLite WAL with $0 extra spend."""
+    run_id = new_run_id("seed_existing")
+    start_sync_log(conn, run_id, "seed_existing", "xhs_pgy", 0.0)
+    kw_to_ent = {e["search_keyword"]: e["entity_id"] for e in cfg["entities"]}
+    ts = iso_now()
+    total_w = 0
+    seeded_entities: set[str] = set()
+
+    # 1) V1 raw xhs_pgy JSON files (dongrui, shennong, juxing, live_hog, hog_price)
+    if v1_local_dir and v1_local_dir.is_dir():
+        for jf in sorted((v1_local_dir / "raw" / "xhs_pgy").rglob("*.json")):
+            try:
+                payload = json.loads(jf.read_text(encoding="utf-8"))
+                params = payload.get("params") or {}
+                kw = params.get("search_word") or params.get("keyword")
+                ent_id = kw_to_ent.get(kw)
+                if not ent_id:
+                    continue
+                _, digest = archive_raw(data_dir, "xhs_pgy", ent_id, run_id, payload)
+                recs = parse_xhs_pgy_payload(ent_id, payload)
+                w, _ = insert_heat_records(conn, recs, run_id, digest, ts)
+                total_w += w
+                seeded_entities.add(ent_id)
+            except Exception as exc:
+                print(f"[seed] skip {jf}: {exc}", file=sys.stderr)
+
+        # Also import 牧原股份 from V1 keyword_daily.parquet if not in raw/
+        pq = v1_local_dir / "keyword_daily.parquet"
+        if pq.is_file():
+            df = pd.read_parquet(pq)
+            for kw, ent_id in kw_to_ent.items():
+                if ent_id in seeded_entities:
+                    continue
+                sub = df[df["keyword"] == kw]
+                if sub.empty:
+                    continue
+                payload = {"seeded_from": "v1_parquet", "keyword": kw, "rows": sub.to_dict(orient="records")}
+                _, digest = archive_raw(data_dir, "xhs_pgy", ent_id, run_id, payload)
+                recs = []
+                for _, row in sub.iterrows():
+                    d = str(row["date"])[:10]
+                    for col in ("search_score", "user_num", "engage_num", "read_num", "note_num"):
+                        if col in row:
+                            recs.append({"entity_id": ent_id, "source": "xhs_pgy", "metric": col, "obs_date": d, "value": _to_float(row[col])})
+                w, _ = insert_heat_records(conn, recs, run_id, digest, ts)
+                total_w += w
+                seeded_entities.add(ent_id)
+
+    # 2) Newly probed 3-stock XHS JSON (德康农牧, 华统股份, 新五丰)
+    if xhs_3stocks_json and xhs_3stocks_json.is_file():
+        items = json.loads(xhs_3stocks_json.read_text(encoding="utf-8"))
+        for item in items:
+            resp = item.get("response") or {}
+            body = item.get("body") or {}
+            params = resp.get("params") or {}
+            kw = body.get("search_word") or params.get("search_word") or params.get("keyword")
+            ent_id = kw_to_ent.get(kw)
+            if not ent_id:
+                continue
+            _, digest = archive_raw(data_dir, "xhs_pgy", ent_id, run_id, resp)
+            recs = parse_xhs_pgy_payload(ent_id, resp)
+            w, _ = insert_heat_records(conn, recs, run_id, digest, ts)
+            total_w += w
+            seeded_entities.add(ent_id)
+
+    finish_sync_log(conn, run_id, "success", rows_written=total_w)
+    return {"seeded_entities": sorted(seeded_entities), "rows_written": total_w}
+
+
+# ===================== Daily Heat Sync (Paid + Free) =====================
+
+def sync_heat_all(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    cfg: dict[str, Any],
+    api_key: str | None,
+    baostock_dir: Path | None,
+    skip_xhs: bool = False,
+    skip_douyin: bool = False,
+    dy_start_date: str | None = None,
+    dy_end_date: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    budget = cfg["budget"]
+    cap_usd = float(budget["monthly_hard_cap_usd"])
+    xhs_unit = float(budget["xhs_pgy_unit_cost_usd"])
+    dy_unit = float(budget["douyin_idx_unit_cost_usd"])
+    dy_batch_sz = int(budget.get("douyin_max_batch_size", 4))
+
+    today = now_cst().strftime("%Y-%m-%d")
+    yesterday = (now_cst() - dt.timedelta(days=1)).strftime("%Y-%m-%d")
+
+    # Determine due XHS entities (skip those already fetched today)
+    xhs_due = []
+    if not skip_xhs:
+        for e in cfg["entities"]:
+            if not e["source_mask"].get("xhs"):
+                continue
+            already = conn.execute(
+                "SELECT 1 FROM fact_heat_daily WHERE entity_id=? AND source='xhs_pgy' AND fetched_at LIKE ? LIMIT 1",
+                (e["entity_id"], f"{today}%"),
+            ).fetchone()
+            if not already:
+                xhs_due.append(e)
+
+    # Determine due Douyin batches (only supported keywords, <= 4 per batch)
+    dy_entities = []
+    if not skip_douyin:
+        for e in cfg["entities"]:
+            if not e["source_mask"].get("douyin"):
+                continue
+            already = conn.execute(
+                "SELECT 1 FROM fact_heat_daily WHERE entity_id=? AND source='douyin_idx' AND fetched_at LIKE ? LIMIT 1",
+                (e["entity_id"], f"{today}%"),
+            ).fetchone()
+            if not already:
+                dy_entities.append(e)
+    dy_batches = [dy_entities[i:i + dy_batch_sz] for i in range(0, len(dy_entities), dy_batch_sz)]
+
+    spent_before = month_spent_usd(conn)
+    est_cost = len(xhs_due) * xhs_unit + len(dy_batches) * dy_unit
+
+    plan = {
+        "at": iso_now(),
+        "month_spent_before_usd": _r(spent_before, 4),
+        "monthly_cap_usd": cap_usd,
+        "xhs_due": [e["name"] for e in xhs_due],
+        "dy_batches": [[e["name"] for e in b] for b in dy_batches],
+        "estimated_cost_usd": _r(est_cost, 4),
+    }
+    if dry_run:
+        return plan
+
+    run_id = new_run_id("heat_daily")
+    start_sync_log(conn, run_id, "heat_daily", "all", estimated_cost=est_cost)
+
+    sess = direct_session()
+    reqs = 0
+    actual_cost = 0.0
+    written_total = 0
+    quar_total = 0
+    errors: list[str] = []
+    bal_before, free_before = (get_tikhub_balance(api_key) if (api_key and est_cost > 0) else (None, None))
+    budget_halted = False
+
+    # 1) XHS PGY (paid)
+    if xhs_due:
+        if not api_key:
+            errors.append("missing TIKHUB_API_KEY for xhs_pgy")
+        else:
+            for e in xhs_due:
+                if spent_before + actual_cost + xhs_unit > cap_usd:
+                    budget_halted = True
+                    errors.append(f"monthly cap ${cap_usd} reached before xhs {e['name']}")
+                    break
+                try:
+                    r = sess.post(
+                        TIKHUB_PGY_URL,
+                        json={"search_word": e["search_keyword"]},
+                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                        timeout=30,
+                    )
+                    reqs += 1
+                    if r.status_code == 200:
+                        actual_cost += xhs_unit
+                        payload = r.json()
+                        _, digest = archive_raw(data_dir, "xhs_pgy", e["entity_id"], run_id, payload)
+                        recs = parse_xhs_pgy_payload(e["entity_id"], payload)
+                        w, q = insert_heat_records(conn, recs, run_id, digest, iso_now())
+                        written_total += w
+                        quar_total += q
+                    else:
+                        errors.append(f"xhs {e['name']} HTTP {r.status_code}")
+                except Exception as exc:
+                    actual_cost += xhs_unit  # conservative reservation on timeout
+                    errors.append(f"xhs {e['name']} err: {exc}")
+                time.sleep(CALL_GAP_S)
+
+    # 2) Douyin Index (paid, batched <= 4 keywords/call)
+    if dy_batches and not budget_halted:
+        if not api_key:
+            errors.append("missing TIKHUB_API_KEY for douyin_idx")
+        else:
+            kw_to_ent = {e["search_keyword"]: e["entity_id"] for e in cfg["entities"]}
+            sd = (dy_start_date or (now_cst() - dt.timedelta(days=95)).strftime("%Y%m%d")).replace("-", "")
+            ed = (dy_end_date or yesterday).replace("-", "")
+            for b_idx, batch in enumerate(dy_batches, 1):
+                if spent_before + actual_cost + dy_unit > cap_usd:
+                    budget_halted = True
+                    errors.append(f"monthly cap ${cap_usd} reached before douyin batch {b_idx}")
+                    break
+                kw_csv = ",".join(e["search_keyword"] for e in batch)
+                try:
+                    r = sess.post(
+                        TIKHUB_DY_TREND_URL,
+                        params={"keyword_list": kw_csv, "start_date": sd, "end_date": ed, "app_name": "aweme"},
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        timeout=30,
+                    )
+                    reqs += 1
+                    if r.status_code == 200:
+                        actual_cost += dy_unit
+                        payload = r.json()
+                        _, digest = archive_raw(data_dir, "douyin_idx", f"batch{b_idx}", run_id, payload)
+                        recs = parse_douyin_trend_payload(kw_to_ent, payload)
+                        w, q = insert_heat_records(conn, recs, run_id, digest, iso_now())
+                        written_total += w
+                        quar_total += q
+                    else:
+                        errors.append(f"douyin batch {b_idx} ({kw_csv}) HTTP {r.status_code}")
+                except Exception as exc:
+                    actual_cost += dy_unit
+                    errors.append(f"douyin batch {b_idx} err: {exc}")
+                time.sleep(CALL_GAP_S)
+
+    # 3) EastMoney A & HK rank (FREE — always runs even if paid budget halted!)
+    for e in cfg["entities"]:
+        if not e["source_mask"].get("em"):
+            continue
+        for attempt in range(3):
+            try:
+                raw_p, recs = fetch_em_rank(sess, e)
+                _, digest = archive_raw(data_dir, "em_rank", e["entity_id"], run_id, raw_p)
+                w, q = insert_heat_records(conn, recs, run_id, digest, iso_now())
+                written_total += w
+                quar_total += q
+                break
+            except Exception as exc:
+                if attempt == 2:
+                    errors.append(f"em {e['name']} err: {exc}")
+                time.sleep(1.5 * (attempt + 1))
+        time.sleep(0.35)
+
+    # 4) Market daily klines (FREE)
+    mkt_rows = sync_market_daily(conn, cfg, baostock_dir)
+
+    # 5) Recompute 4:4:2 composites
+    comp_rows = recompute_all_composites(conn, cfg)
+
+    bal_after, free_after = (get_tikhub_balance(api_key) if (api_key and reqs > 0) else (None, None))
+    if bal_before is not None and bal_after is not None and bal_before >= bal_after:
+        actual_cost = round(bal_before - bal_after, 4)
+
+    status = "budget_halted" if budget_halted else ("partial" if errors else "success")
+    finish_sync_log(
+        conn, run_id, status,
+        requests_count=reqs,
+        actual_cost_usd=actual_cost,
+        balance_after_usd=bal_after,
+        rows_written=written_total + mkt_rows,
+        rows_quarantined=quar_total,
+        error_summary="; ".join(errors) if errors else None,
+    )
+    return {
+        "run_id": run_id,
+        "status": status,
+        "paid_requests": reqs,
+        "actual_cost_usd": actual_cost,
+        "balance_before": bal_before,
+        "balance_after": bal_after,
+        "free_credit_after": free_after,
+        "heat_rows_written": written_total,
+        "heat_rows_quarantined": quar_total,
+        "market_rows_written": mkt_rows,
+        "composite_rows": comp_rows,
+        "errors": errors,
+    }
+
+
+# ===================== CLI Entrypoint =====================
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="AlphaNotes Pig-Heat V2 Pipeline")
+    ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "compute-export", "backup"])
+    ap.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
+    ap.add_argument("--data-dir", default=None)
+    ap.add_argument("--export-dir", default=str(DEFAULT_EXPORT_DIR))
+    ap.add_argument("--baostock-dir", default=os.environ.get("BAOSTOCK_DAILY_DIR"))
+    ap.add_argument("--env-path", default=None)
+    ap.add_argument("--v1-local-dir", default=None)
+    ap.add_argument("--xhs-3stocks-json", default=None)
+    ap.add_argument("--skip-xhs", action="store_true")
+    ap.add_argument("--skip-douyin", action="store_true")
+    ap.add_argument("--dy-start-date", default=None, help="YYYYMMDD for Douyin backfill")
+    ap.add_argument("--dy-end-date", default=None, help="YYYYMMDD")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--verify-restore", action="store_true")
+    args = ap.parse_args()
+
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    data_dir = get_data_dir(args.data_dir)
+    export_dir = Path(args.export_dir).resolve()
+    bs_dir = Path(args.baostock_dir).resolve() if args.baostock_dir else None
+
+    # Exclusive file lock prevents overlapping cron/systemd runs
+    lock_path = data_dir / "db" / ".pig_heat_v2.lock"
+    with open(lock_path, "w", encoding="utf-8") as lock_f:
+        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+        conn = open_db(data_dir / "db" / "pig_heat.sqlite3")
+        try:
+            sync_dim_entities(conn, cfg)
+
+            if args.cmd == "seed":
+                res = seed_existing_samples(
+                    conn, data_dir, cfg,
+                    Path(args.v1_local_dir) if args.v1_local_dir else None,
+                    Path(args.xhs_3stocks_json) if args.xhs_3stocks_json else None,
+                )
+            elif args.cmd == "sync-heat":
+                api_key = load_tikhub_key(Path(args.env_path) if args.env_path else None)
+                res = sync_heat_all(
+                    conn, data_dir, cfg, api_key, bs_dir,
+                    skip_xhs=args.skip_xhs, skip_douyin=args.skip_douyin,
+                    dy_start_date=args.dy_start_date, dy_end_date=args.dy_end_date,
+                    dry_run=args.dry_run,
+                )
+                if not args.dry_run:
+                    res["manifest"] = export_static_v2(conn, cfg, export_dir)
+            elif args.cmd == "sync-intraday":
+                res = sync_market_intraday(conn, data_dir, cfg, force=args.force)
+            elif args.cmd == "sync-eod":
+                # Free EOD close + final intraday snapshot + re-export
+                intra = sync_market_intraday(conn, data_dir, cfg, force=True)
+                mkt_rows = sync_market_daily(conn, cfg, bs_dir)
+                comp_rows = recompute_all_composites(conn, cfg)
+                manifest = export_static_v2(conn, cfg, export_dir)
+                res = {"intraday": intra, "market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}
+            elif args.cmd == "compute-export":
+                comp_rows = recompute_all_composites(conn, cfg)
+                manifest = export_static_v2(conn, cfg, export_dir)
+                res = {"composite_rows": comp_rows, "manifest": manifest}
+            elif args.cmd == "backup":
+                res = run_backup(conn, data_dir, cfg, verify_restore=args.verify_restore)
+            else:
+                raise ValueError(args.cmd)
+
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
