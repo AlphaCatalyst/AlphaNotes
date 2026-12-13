@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生猪股市热点分析面板 · AlphaNotes</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #17181a;
+    --muted: #6b7280;
+    --faint: #9ca3af;
+    --border: #e5e7eb;
+    --card: #fafafa;
+    --card-hi: #f3f6fb;
+    --hair: #eceef1;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --danger: #dc2626;
+    --danger-soft: rgba(220, 38, 38, 0.10);
+    --success: #16a34a;
+    --success-soft: rgba(22, 163, 74, 0.10);
+    --warning: #d97706;
+    --warning-soft: rgba(217, 119, 6, 0.12);
+    --weekend: rgba(148, 163, 184, 0.10);
+    --tooltip-bg: rgba(23, 24, 26, 0.94);
+    --tooltip-fg: #f8fafc;
+    --c1: #2563eb;
+    --c2: #ea580c;
+    --c3: #059669;
+    --c4: #7c3aed;
+    --c5: #db2777;
+  }
+  [data-theme="dark"] {
+    --bg: #0d0e10;
+    --fg: #e6e8ea;
+    --muted: #9ba1a8;
+    --faint: #6b7280;
+    --border: #26282c;
+    --card: #151719;
+    --card-hi: #1b2130;
+    --hair: #1f2124;
+    --accent: #60a5fa;
+    --accent-soft: rgba(96, 165, 250, 0.16);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.14);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.16);
+    --weekend: rgba(148, 163, 184, 0.08);
+    --tooltip-bg: rgba(28, 31, 38, 0.96);
+    --tooltip-fg: #f1f5f9;
+    --c1: #60a5fa;
+    --c2: #fb923c;
+    --c3: #34d399;
+    --c4: #a78bfa;
+    --c5: #f472b6;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0 0 64px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 14.5px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* 顶部统一导航 */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--fg);
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand:hover { text-decoration: none; color: var(--accent); }
+  .brand-sep { color: var(--faint); font-weight: 400; }
+  .nav-links { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .nav-link {
+    font-size: 13px;
+    color: var(--muted);
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+  .nav-link:hover { background: var(--card); color: var(--fg); text-decoration: none; }
+  .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .spacer { flex: 1; }
+  .theme-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  main { max-width: 1160px; margin: 0 auto; padding: 24px 24px 0; }
+  h1 { font-size: 25px; margin: 0 0 6px; letter-spacing: -0.015em; }
+  h2 { font-size: 18px; margin: 30px 0 10px; letter-spacing: -0.01em; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h3 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }
+  .note { color: var(--faint); font-size: 12.5px; line-height: 1.6; margin-top: 8px; }
+  .small { font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+  /* 卡片与栅格 */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 14px 0 20px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color 0.15s ease;
+  }
+  .kpi.clickable { cursor: pointer; }
+  .kpi.clickable:hover { border-color: var(--accent); }
+  .kpi-label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .kpi-val { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* 数据源 Tab 与控制条 */
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tab-group {
+    display: inline-flex;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+  .tab {
+    font: inherit;
+    font-size: 13px;
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tab.on { background: var(--bg); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+  .tab.planned { color: var(--faint); }
+  .tab.planned:hover { color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot.live { background: var(--success); }
+  .dot.plan { background: var(--faint); opacity: 0.6; }
+
+  .pill {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--fg);
+  }
+  .pill:hover { border-color: var(--accent); }
+  .pill.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  .btn {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 5px 11px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  input[type="search"], select {
+    font: inherit;
+    font-size: 13px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  /* 徽章与色彩（A 股红涨绿跌） */
+  .badge {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .b-surge { background: var(--danger-soft); color: var(--danger); }
+  .b-warm { background: var(--warning-soft); color: var(--warning); }
+  .b-calm { background: var(--hair); color: var(--muted); }
+  .b-cool { background: var(--accent-soft); color: var(--accent); }
+  .b-div { background: color-mix(in srgb, #7c3aed 14%, transparent); color: var(--c4); }
+  .b-tier { background: var(--hair); color: var(--muted); font-size: 10.5px; padding: 0 5px; }
+  .up { color: var(--danger); }
+  .down { color: var(--success); }
+  .flat { color: var(--muted); }
+
+  /* 提示条 */
+  .callout {
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    margin: 12px 0;
+    background: var(--card);
+    border-radius: 0 8px 8px 0;
+    font-size: 13px;
+  }
+  .callout.warn { border-left-color: var(--warning); }
+  .meta-strip {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--muted);
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  .meta-strip b { color: var(--fg); font-weight: 600; }
+
+  /* 表格 */
+  .framed {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--hair); white-space: nowrap; }
+  th {
+    background: var(--card);
+    font-weight: 600;
+    color: var(--muted);
+    font-size: 12px;
+    cursor: pointer;
+    user-select: none;
+  }
+  th:hover { color: var(--fg); }
+  th.n, td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { transition: background 0.1s ease; }
+  tbody tr.selectable { cursor: pointer; }
+  tbody tr.selectable:hover td { background: var(--card); }
+  tbody tr.selected td { background: var(--card-hi); }
+  tbody tr:last-child td { border-bottom: none; }
+  .kw-name { font-weight: 600; color: var(--fg); }
+  .kw-meta { font-size: 11.5px; color: var(--faint); }
+
+  /* 图表容器 */
+  .chart-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    position: relative;
+  }
+  .chart-box { position: relative; width: 100%; }
+  .chart-box svg { display: block; width: 100%; height: auto; user-select: none; }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 20;
+    background: var(--tooltip-bg);
+    color: var(--tooltip-fg);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    min-width: 190px;
+    display: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .tooltip-title { font-weight: 700; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.12); padding-bottom: 3px; }
+  .tooltip-row { display: flex; justify-content: space-between; gap: 14px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 6px 0 4px; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+  .swatch.dashed { border-top: 2px dashed var(--accent); height: 0; background: none !important; }
+  .swatch.box { width: 10px; height: 10px; border-radius: 2px; }
+
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--hair);
+  }
+  .mini-box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .mini-box .lbl { font-size: 11.5px; color: var(--muted); }
+  .mini-box .val { font-size: 16px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .peaks-list { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .peak-chip {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chip-grid { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
+  .cmp-chip {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cmp-chip.on { color: var(--fg); font-weight: 600; background: var(--card); }
+
+  .error-box {
+    background: var(--danger-soft);
+    border: 1px solid var(--danger);
+    border-radius: 10px;
+    padding: 16px 18px;
+    color: var(--danger);
+    margin: 24px 0;
+  }
+
+  hr { border: none; border-top: 1px solid var(--hair); margin: 32px 0 18px; }
+
+  @media (max-width: 900px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-row { grid-template-columns: 1fr; }
+    main { padding: 18px 14px 0; }
+    .topbar-inner { padding: 10px 14px; }
+  }
+  @media (max-width: 520px) {
+    .kpi-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../../">AlphaNotes <span class="brand-sep">/</span> 生猪研究</a>
+    <nav class="nav-links" aria-label="AlphaNotes 导航">
+      <a class="nav-link" href="../../">首页索引</a>
+      <a class="nav-link" href="../hog-cycle/sandbox.html">估值沙盘</a>
+      <a class="nav-link" href="../hog-cycle-asf-2027/analysis.html">非瘟复盘报告</a>
+      <a class="nav-link active" href="./">股市热点面板</a>
+    </nav>
+    <span class="spacer"></span>
+    <button class="theme-btn" id="themeBtn" type="button" title="切换浅色/深色主题">◐ 主题</button>
+  </div>
+</header>
+
+<main>
+  <h1>生猪股市热点分析面板</h1>
+  <p class="sub">
+    以社媒逐日搜索指数跟踪生猪板块与核心个股的关注度升温、异动与量价背离。零外部依赖静态面板，数据按分层频率定时增量更新并自动去重拼接历史。
+  </p>
+
+  <!-- 数据源切换 + 全局控制 -->
+  <div class="bar">
+    <div class="tab-group" id="sourceTabs" role="tablist"></div>
+    <div class="row">
+      <div class="row" id="windowPills">
+        <button class="pill" data-days="30" type="button">30D</button>
+        <button class="pill on" data-days="90" type="button">90D</button>
+        <button class="pill" data-days="180" type="button">180D</button>
+        <button class="pill" data-days="0" type="button">全部</button>
+      </div>
+      <select id="metricSelect" aria-label="主热度指标">
+        <option value="search_score" selected>搜索指数 searchScore</option>
+        <option value="user_num">搜索人数 userNum</option>
+        <option value="read_num">阅读量 readNum</option>
+        <option value="engage_num">互动量 engageNum</option>
+        <option value="note_num">相关笔记 noteNum</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="plannedBanner" class="callout warn" style="display:none;"></div>
+  <div id="metaStrip" class="meta-strip">正在加载最新热点数据…</div>
+  <div id="loadError" class="error-box" style="display:none;"></div>
+
+  <!-- KPI 概览 -->
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <!-- 全池异动榜 -->
+  <h2>
+    <span>全池热度与异动榜</span>
+    <span class="small muted" style="font-weight:400;">点击任意行切换下方量价对照主图 · A 股口径红涨绿跌</span>
+  </h2>
+  <div class="bar">
+    <div class="row">
+      <input type="search" id="searchInput" placeholder="搜索关键词 / 代码…" aria-label="搜索关键词">
+      <select id="catFilter" aria-label="按分类筛选"><option value="">全部分类</option></select>
+      <select id="statusFilter" aria-label="按状态筛选">
+        <option value="">全部状态</option>
+        <option value="飙升">仅飙升</option>
+        <option value="升温">仅升温</option>
+        <option value="平稳">平稳</option>
+        <option value="降温">降温</option>
+        <option value="divergence">仅量价背离</option>
+        <option value="未收录">未收录</option>
+      </select>
+    </div>
+    <div class="row">
+      <button class="btn" id="clearFilterBtn" type="button">重置筛选</button>
+      <button class="btn" id="exportCsvBtn" type="button">导出 CSV</button>
+    </div>
+  </div>
+  <div class="framed">
+    <div class="table-wrap">
+      <table id="rankTable">
+        <thead>
+          <tr>
+            <th data-sort="keyword">关键词 / 标的</th>
+            <th class="n" data-sort="metricVal" id="thMetric">搜索指数</th>
+            <th class="n" data-sort="pct_1d">1D 环比</th>
+            <th class="n" data-sort="ratio_7d">7D 异动倍数</th>
+            <th class="n" data-sort="z_30d">30D Z-score</th>
+            <th class="n" data-sort="user_num">搜索人数</th>
+            <th class="n" data-sort="close">收盘价 / 涨跌</th>
+            <th class="n" data-sort="amount_yi">成交额(亿)</th>
+            <th>近 14 日趋势</th>
+            <th data-sort="status_tag">状态 / 背离</th>
+          </tr>
+        </thead>
+        <tbody id="rankBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 单标的深度双轴主图 -->
+  <h2>
+    <span id="detailTitle">单标的深度对照</span>
+    <div class="row">
+      <div class="row" id="subChartPills">
+        <button class="pill on" data-sub="amount_yi" type="button">副图：成交额(亿)</button>
+        <button class="pill" data-sub="engage_num" type="button">副图：互动量</button>
+        <button class="pill" data-sub="user_num" type="button">副图：搜索人数</button>
+      </div>
+      <label class="small muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+        <input type="checkbox" id="toggleMa7" checked> MA7
+      </label>
+      <label class="small muted" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+        <input type="checkbox" id="togglePeaks" checked> 峰值标注
+      </label>
+    </div>
+  </h2>
+  <div class="chart-card">
+    <div id="detailMeta" class="small muted" style="margin-bottom:6px;"></div>
+    <div class="legend" id="detailLegend"></div>
+    <div class="chart-box" id="mainChartBox">
+      <div id="mainChart"></div>
+      <div class="tooltip" id="mainTooltip"></div>
+    </div>
+    <div class="chart-box" id="subChartBox" style="margin-top:4px;">
+      <div id="subChart"></div>
+    </div>
+    <div class="stat-row" id="corrRow"></div>
+    <div class="peaks-list" id="peaksList"></div>
+  </div>
+
+  <!-- 多词横向对比 -->
+  <h2>
+    <span>多词横向对比</span>
+    <div class="row" id="normPills">
+      <button class="pill on" data-norm="index100" type="button">标准化 (起点=100)</button>
+      <button class="pill" data-norm="zscore" type="button">30D Z-score</button>
+      <button class="pill" data-norm="raw" type="button">原始数值</button>
+    </div>
+  </h2>
+  <div class="chart-card">
+    <div class="chip-grid" id="compareChips"></div>
+    <div class="chart-box" id="cmpChartBox">
+      <div id="cmpChart"></div>
+      <div class="tooltip" id="cmpTooltip"></div>
+    </div>
+  </div>
+
+  <hr>
+  <div class="callout">
+    <b>口径与迭代说明</b>：
+    ① 本版接入首个数据源「小红书 · 蒲公英」关键词逐日搜索指数（含周末）；A 股周末休市，主图灰色竖带标注休市日、股价线跨周末连线，相关性按「非交易日热度均值归并至下一交易日」计算近 60 交易日 Spearman 秩相关。
+    ② 行业词（<code>猪肉</code>、<code>生猪</code>、<code>猪价</code>）右轴对照「生猪核心池等权指数」（窗口起点 = 100），成交额为 9 只监控个股合计。
+    ③ 部分大众词（如 <code>猪肉</code>、<code>新希望</code>）含非股市日常搜索基线，判断异动优先看 <b>7D 异动倍数</b> 与 <b>30D Z-score</b>。
+    ④ 后续迭代将在顶部 Tab 接入抖音指数与东财股吧情绪浓度，与小红书热度交叉验证。本页面仅作研究记录，不构成投资建议。
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  const METRIC_META = {
+    search_score: { label: "搜索指数", short: "searchScore", digits: 0 },
+    user_num:     { label: "搜索人数", short: "userNum", digits: 0 },
+    read_num:     { label: "阅读量",   short: "readNum", digits: 0 },
+    engage_num:   { label: "互动量",   short: "engageNum", digits: 0 },
+    note_num:     { label: "相关笔记", short: "noteNum", digits: 0 },
+  };
+  const CMP_COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
+  const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+
+  const state = {
+    data: null,
+    source: "xhs_pgy",
+    days: 90,
+    metric: "search_score",
+    subMetric: "amount_yi",
+    showMa7: true,
+    showPeaks: true,
+    selectedKeyword: null,
+    compareKeywords: ["牧原股份", "温氏股份", "新希望", "猪肉"],
+    compareNorm: "index100",
+    search: "",
+    category: "",
+    statusFilter: "",
+    sortKey: "ratio_7d",
+    sortDir: -1,
+  };
+
+  /* ===================== 主题 ===================== */
+  function initTheme() {
+    const saved = localStorage.getItem("alphanotes-theme");
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const theme = saved || (prefersDark ? "dark" : "light");
+    document.documentElement.dataset.theme = theme;
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("alphanotes-theme", next);
+      renderAll();
+    });
+  }
+
+  /* ===================== 格式化 ===================== */
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  function fmtNum(v, digits = 0) {
+    if (v == null || !Number.isFinite(v)) return "—";
+    if (Math.abs(v) >= 1e8) return (v / 1e8).toFixed(2) + "亿";
+    if (Math.abs(v) >= 1e5 && digits === 0) return (v / 1e4).toFixed(1) + "万";
+    return Number(v).toLocaleString("zh-CN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+  function fmtPct(v, digits = 1, signed = true) {
+    if (v == null || !Number.isFinite(v)) return "—";
+    const pct = v * 100;
+    return `${signed && pct > 0 ? "+" : ""}${pct.toFixed(digits)}%`;
+  }
+  function fmtChg(v, digits = 2) {
+    if (v == null || !Number.isFinite(v)) return "—";
+    return `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+  }
+  function chgClass(v) {
+    if (v == null || !Number.isFinite(v) || v === 0) return "flat";
+    return v > 0 ? "up" : "down";
+  }
+  function badgeClass(tag) {
+    if (tag === "飙升") return "b-surge";
+    if (tag === "升温") return "b-warm";
+    if (tag === "降温") return "b-cool";
+    return "b-calm";
+  }
+  function weekdayLabel(iso) {
+    const d = new Date(iso + "T00:00:00+08:00");
+    return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getDay()];
+  }
+
+  function sliceWindow(series, days) {
+    if (!series || !series.dates) return null;
+    const n = series.dates.length;
+    const start = days > 0 && n > days ? n - days : 0;
+    const out = {};
+    for (const k of Object.keys(series)) out[k] = series[k].slice(start);
+    return out;
+  }
+
+  function rollingMa(arr, win = 7) {
+    return arr.map((_, i) => {
+      let sum = 0, cnt = 0;
+      for (let j = Math.max(0, i - win + 1); j <= i; j++) {
+        if (arr[j] != null) { sum += arr[j]; cnt++; }
+      }
+      return cnt >= 3 ? sum / cnt : null;
+    });
+  }
+
+  /* ===================== 渲染顶栏与 KPI ===================== */
+  function renderSources() {
+    const wrap = document.getElementById("sourceTabs");
+    const sources = state.data.meta.sources || [];
+    wrap.innerHTML = sources.map(s => {
+      const isPlanned = s.status !== "active";
+      const on = state.source === s.id;
+      return `<button class="tab ${on ? "on" : ""} ${isPlanned ? "planned" : ""}" data-src="${esc(s.id)}" type="button">
+        <span class="dot ${isPlanned ? "plan" : "live"}"></span>
+        <span>${esc(s.label)}</span>
+        ${isPlanned ? '<span class="badge b-tier">规划中</span>' : ""}
+      </button>`;
+    }).join("");
+
+    wrap.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const src = sources.find(x => x.id === btn.dataset.src);
+        const banner = document.getElementById("plannedBanner");
+        if (src && src.status !== "active") {
+          banner.style.display = "block";
+          banner.innerHTML = `<b>${esc(src.label)}（二期扩展位）</b>：${esc(src.description)}。当前面板与静态数据 Schema 已预留多源字段，当前仍展示「小红书 · 蒲公英」实时数据。`;
+        } else {
+          banner.style.display = "none";
+          state.source = btn.dataset.src;
+          renderAll();
+        }
+      });
+    });
+  }
+
+  function renderMetaAndKpis() {
+    const m = state.data.meta;
+    const k = state.data.kpis;
+    document.getElementById("metaStrip").innerHTML = `
+      <span>热度截至 <b>${esc(m.latest_heat_date || "—")}</b></span>
+      <span>行情截至 <b>${esc(m.latest_price_date || "—")}</b></span>
+      <span>有效监控词 <b>${m.active_keywords_count} / ${m.total_keywords_count}</b>${m.unsupported_keywords_count ? `（${m.unsupported_keywords_count} 个未收录）` : ""}</span>
+      <span>更新频率 <b>${esc(m.schedule_summary || "定时更新")}</b></span>
+      <span>最近生成 <b>${esc(m.updated_display || m.updated_at)}</b></span>
+    `;
+
+    const comp = k.composite_index || {};
+    const hot = k.hottest_stock;
+    const mover = k.top_mover;
+    const div = k.divergence || { count: 0, items: [] };
+
+    document.getElementById("kpiGrid").innerHTML = `
+      <div class="kpi">
+        <div class="kpi-label"><span>板块综合热度指数</span><span class="badge b-tier">中位=100</span></div>
+        <div class="kpi-val">${fmtNum(comp.value, 1)}</div>
+        <div class="kpi-sub">
+          较 7 日均值 <span class="${chgClass(comp.pct_7d)}">${fmtPct(comp.pct_7d)}</span> · 1D <span class="${chgClass(comp.pct_1d)}">${fmtPct(comp.pct_1d)}</span>
+        </div>
+      </div>
+      <div class="kpi clickable" id="kpiHot" title="点击查看该股深度走势">
+        <div class="kpi-label"><span>最新热度最高个股</span><span class="mono small">${esc(hot ? hot.code : "—")}</span></div>
+        <div class="kpi-val">${esc(hot ? hot.keyword : "—")}</div>
+        <div class="kpi-sub">
+          searchScore <b>${fmtNum(hot ? hot.search_score : null)}</b> · 1D <span class="${chgClass(hot ? hot.pct_1d : null)}">${fmtPct(hot ? hot.pct_1d : null)}</span>
+        </div>
+      </div>
+      <div class="kpi clickable" id="kpiMover" title="点击查看异动标的走势">
+        <div class="kpi-label"><span>7 日异动飙升 Top 1</span><span class="badge b-surge">${mover && mover.ratio_7d != null ? mover.ratio_7d.toFixed(2) + "x" : "—"}</span></div>
+        <div class="kpi-val">${esc(mover ? mover.keyword : "—")}</div>
+        <div class="kpi-sub">
+          较 7 日均值 <span class="${chgClass(mover ? mover.pct_7d : null)}">${fmtPct(mover ? mover.pct_7d : null)}</span> · 指数 ${fmtNum(mover ? mover.search_score : null)}
+        </div>
+      </div>
+      <div class="kpi clickable" id="kpiDiv" title="点击筛选量价背离标的">
+        <div class="kpi-label"><span>量价 / 热度背离提示</span><span class="badge b-div">点击筛选</span></div>
+        <div class="kpi-val">${div.count} <span class="small muted" style="font-weight:400;">只</span></div>
+        <div class="kpi-sub">${div.items.length ? esc(div.items.slice(0, 3).map(x => x.keyword).join("、")) + (div.items.length > 3 ? " 等" : "") : "当前无显著背离"}</div>
+      </div>
+    `;
+
+    if (hot) document.getElementById("kpiHot").addEventListener("click", () => selectKeyword(hot.keyword, true));
+    if (mover) document.getElementById("kpiMover").addEventListener("click", () => selectKeyword(mover.keyword, true));
+    document.getElementById("kpiDiv").addEventListener("click", () => {
+      state.statusFilter = state.statusFilter === "divergence" ? "" : "divergence";
+      document.getElementById("statusFilter").value = state.statusFilter;
+      renderTable();
+    });
+  }
+
+  /* ===================== Sparkline ===================== */
+  function sparkSvg(vals) {
+    const clean = (vals || []).filter(v => v != null && Number.isFinite(v));
+    if (clean.length < 2) return '<span class="muted small">—</span>';
+    const w = 96, h = 24, pad = 2;
+    const min = Math.min(...clean), max = Math.max(...clean);
+    const span = max - min || 1;
+    const pts = vals.map((v, i) => {
+      if (v == null) return null;
+      const x = pad + (i / Math.max(vals.length - 1, 1)) * (w - pad * 2);
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).filter(Boolean).join(" ");
+    const rising = clean[clean.length - 1] >= clean[0];
+    const col = rising ? "var(--danger)" : "var(--accent)";
+    return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="width:${w}px;height:${h}px;vertical-align:middle;">
+      <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>`;
+  }
+
+  /* ===================== 表格 ===================== */
+  function populateCategories() {
+    const sel = document.getElementById("catFilter");
+    const cats = [...new Set(state.data.keywords.map(k => k.category))];
+    sel.innerHTML = '<option value="">全部分类</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  }
+
+  function getFilteredRows() {
+    const q = state.search.trim().toLowerCase();
+    const mKey = state.metric;
+    return state.data.keywords
+      .map(k => ({ ...k, metricVal: k[mKey] }))
+      .filter(k => {
+        if (q && !(k.keyword.toLowerCase().includes(q) || (k.code || "").includes(q) || k.category.toLowerCase().includes(q))) return false;
+        if (state.category && k.category !== state.category) return false;
+        if (state.statusFilter === "divergence") return !!k.divergence;
+        if (state.statusFilter && k.status_tag !== state.statusFilter) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const av = a[state.sortKey], bv = b[state.sortKey];
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1;
+        if (bv == null) return -1;
+        if (typeof av === "number" && typeof bv === "number") return (av - bv) * state.sortDir;
+        return String(av).localeCompare(String(bv), "zh-CN") * state.sortDir;
+      });
+  }
+
+  function renderTable() {
+    const mInfo = METRIC_META[state.metric];
+    document.getElementById("thMetric").textContent = mInfo.label;
+    const rows = getFilteredRows();
+    const tbody = document.getElementById("rankBody");
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">无匹配监控词</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.map(k => {
+      const sel = k.keyword === state.selectedKeyword;
+      const clickable = k.status === "ok";
+      const zClass = k.z_30d == null ? "b-calm" : k.z_30d >= 2 ? "b-surge" : k.z_30d >= 1 ? "b-warm" : k.z_30d <= -1 ? "b-cool" : "b-calm";
+      const priceText = k.close != null
+        ? `<span>${k.close.toFixed(2)}</span> <span class="small ${chgClass(k.pct_chg)}">${fmtChg(k.pct_chg)}</span>`
+        : "—";
+      const sparkVals = k.series && k.series[state.metric] ? k.series[state.metric].slice(-14) : k.spark14;
+      return `<tr class="${clickable ? "selectable" : ""} ${sel ? "selected" : ""}" data-kw="${esc(k.keyword)}">
+        <td>
+          <div class="kw-name">${esc(k.keyword)} <span class="badge b-tier">T${k.tier}</span></div>
+          <div class="kw-meta">${k.code ? `<span class="mono">${esc(k.code)}</span> · ` : ""}${esc(k.category)}</div>
+        </td>
+        <td class="n"><b>${fmtNum(k.metricVal, mInfo.digits)}</b></td>
+        <td class="n ${chgClass(k.pct_1d)}">${fmtPct(k.pct_1d)}</td>
+        <td class="n">${k.ratio_7d != null ? `<b>${k.ratio_7d.toFixed(2)}x</b>` : "—"}</td>
+        <td class="n"><span class="badge ${zClass}">${k.z_30d != null ? (k.z_30d > 0 ? "+" : "") + k.z_30d.toFixed(2) : "—"}</span></td>
+        <td class="n">${fmtNum(k.user_num)}</td>
+        <td class="n">${priceText}</td>
+        <td class="n">${k.amount_yi != null ? k.amount_yi.toFixed(2) : "—"}</td>
+        <td>${sparkSvg(sparkVals)}</td>
+        <td>
+          <span class="badge ${badgeClass(k.status_tag)}">${esc(k.status_tag)}</span>
+          ${k.divergence ? ` <span class="badge b-div">${esc(k.divergence)}</span>` : ""}
+        </td>
+      </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll("tr.selectable").forEach(tr => {
+      tr.addEventListener("click", () => selectKeyword(tr.dataset.kw, false));
+    });
+  }
+
+  function exportCsv() {
+    const rows = getFilteredRows();
+    const headers = ["关键词", "分层", "分类", "代码", "最新日期", "搜索指数", "1D环比", "7D异动倍数", "30D_ZScore", "搜索人数", "相关笔记", "阅读量", "互动量", "最新收盘", "日涨跌幅(%)", "成交额(亿)", "状态", "背离"];
+    const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [headers, ...rows.map(k => [
+      k.keyword, `T${k.tier}`, k.category, k.code || "", k.latest_date || "",
+      k.search_score ?? "", k.pct_1d ?? "", k.ratio_7d ?? "", k.z_30d ?? "",
+      k.user_num ?? "", k.note_num ?? "", k.read_num ?? "", k.engage_num ?? "",
+      k.close ?? "", k.pct_chg ?? "", k.amount_yi ?? "", k.status_tag || "", k.divergence || ""
+    ])].map(r => r.map(cell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\ufeff" + lines], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pig-heat-${state.data.meta.latest_heat_date || "latest"}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ===================== 交互式双轴主图 + 同步副图 ===================== */
+  function renderDetail() {
+    const kwObj = state.data.keywords.find(k => k.keyword === state.selectedKeyword && k.status === "ok")
+      || state.data.keywords.find(k => k.status === "ok");
+    if (!kwObj || !kwObj.series) return;
+    state.selectedKeyword = kwObj.keyword;
+
+    const mInfo = METRIC_META[state.metric];
+    document.getElementById("detailTitle").textContent = `${kwObj.keyword}${kwObj.code ? " (" + kwObj.code + ")" : ""} · 热度与量价对照`;
+    document.getElementById("detailMeta").innerHTML = `${esc(kwObj.category)} · ${esc(kwObj.note || "")} · 调度：${kwObj.schedule_mode === "trading_day" ? "交易日日更" : "每周两次（周一/周四）"} · 已累积 ${kwObj.days_count} 天`;
+
+    const win = sliceWindow(kwObj.series, state.days);
+    const dates = win.dates;
+    const n = dates.length;
+    const heatArr = win[state.metric];
+    const ma7Arr = state.metric === "search_score" ? win.ma7_score : rollingMa(heatArr, 7);
+    const priceArr = win.close;
+    const subArr = win[state.subMetric];
+    const isTd = win.is_trading_day;
+
+    const subLabelMap = { amount_yi: kwObj.code ? "个股成交额（亿元）" : "核心池合计成交额（亿元）", engage_num: "小红书互动量 engageNum", user_num: "小红书搜索人数 userNum" };
+    document.getElementById("detailLegend").innerHTML = `
+      <span class="legend-item"><span class="swatch" style="background:var(--c1)"></span>左轴：${esc(mInfo.label)}</span>
+      ${state.showMa7 ? '<span class="legend-item"><span class="swatch dashed"></span>7 日均线 MA7</span>' : ""}
+      <span class="legend-item"><span class="swatch" style="background:var(--c2)"></span>右轴：${esc(kwObj.price_label)}</span>
+      <span class="legend-item"><span class="swatch box" style="background:var(--weekend);border:1px solid var(--border)"></span>灰带：非交易日</span>
+      <span class="legend-item">副图：${esc(subLabelMap[state.subMetric])}</span>
+    `;
+
+    // Main SVG geometry
+    const W = 1040, H = 310, padL = 62, padR = 62, padT = 18, padB = 28;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
+
+    const validHeat = heatArr.filter(v => v != null);
+    const hMin = 0;
+    const hMax = Math.max(...validHeat, 1) * 1.12;
+    const yHeat = v => padT + plotH - ((v - hMin) / (hMax - hMin || 1)) * plotH;
+
+    const validPrice = priceArr.filter(v => v != null);
+    const pLoRaw = validPrice.length ? Math.min(...validPrice) : 0;
+    const pHiRaw = validPrice.length ? Math.max(...validPrice) : 1;
+    const pPad = (pHiRaw - pLoRaw) * 0.12 || Math.max(pHiRaw * 0.05, 0.5);
+    const pMin = Math.max(0, pLoRaw - pPad), pMax = pHiRaw + pPad;
+    const yPrice = v => padT + plotH - ((v - pMin) / (pMax - pMin || 1)) * plotH;
+
+    // Weekend bands
+    const barStep = plotW / Math.max(n - 1, 1);
+    let weekendRects = "";
+    for (let i = 0; i < n; i++) {
+      if (!isTd[i]) {
+        const x0 = Math.max(padL, xOf(i) - barStep * 0.5);
+        const x1 = Math.min(W - padR, xOf(i) + barStep * 0.5);
+        weekendRects += `<rect x="${x0.toFixed(1)}" y="${padT}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${plotH}" fill="var(--weekend)" />`;
+      }
+    }
+
+    // Horizontal gridlines & Y ticks
+    let grid = "";
+    const ticks = 4;
+    for (let t = 0; t <= ticks; t++) {
+      const ratio = t / ticks;
+      const y = padT + plotH * (1 - ratio);
+      const hv = hMin + (hMax - hMin) * ratio;
+      const pv = pMin + (pMax - pMin) * ratio;
+      grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1" />`;
+      grid += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${fmtNum(hv, 0)}</text>`;
+      if (validPrice.length) {
+        grid += `<text x="${W - padR + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="11" fill="var(--c2)">${pv.toFixed(pv >= 100 ? 1 : 2)}</text>`;
+      }
+    }
+
+    // X ticks
+    const xTickCount = Math.min(7, n);
+    let xTicks = "";
+    for (let t = 0; t < xTickCount; t++) {
+      const i = Math.round(t * (n - 1) / Math.max(xTickCount - 1, 1));
+      const x = xOf(i);
+      xTicks += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
+    }
+
+    // Build paths
+    const buildPath = (arr, yFn) => {
+      let d = "";
+      let open = false;
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null) continue;
+        d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yFn(arr[i]).toFixed(1)}`;
+        open = true;
+      }
+      return d;
+    };
+
+    const heatPath = buildPath(heatArr, yHeat);
+    let areaPath = "";
+    const firstH = heatArr.findIndex(v => v != null);
+    let lastH = -1;
+    for (let i = n - 1; i >= 0; i--) if (heatArr[i] != null) { lastH = i; break; }
+    if (firstH >= 0 && lastH >= firstH) {
+      areaPath = `${heatPath} L${xOf(lastH).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(firstH).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+    }
+    const maPath = state.showMa7 ? buildPath(ma7Arr, yHeat) : "";
+    const pricePath = validPrice.length ? buildPath(priceArr, yPrice) : "";
+
+    // Peak markers
+    let peakMarks = "";
+    if (state.showPeaks && state.metric === "search_score" && kwObj.peaks) {
+      for (const pk of kwObj.peaks) {
+        const idx = dates.indexOf(pk.date);
+        if (idx < 0 || heatArr[idx] == null) continue;
+        const cx = xOf(idx), cy = yHeat(heatArr[idx]);
+        peakMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="var(--danger)" stroke="var(--bg)" stroke-width="1.5" />`;
+        peakMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(padT + 10, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--danger)">${pk.date.slice(5)} (${fmtNum(pk.search_score)})</text>`;
+      }
+    }
+
+    document.getElementById("mainChart").innerHTML = `
+      <svg id="mainSvg" viewBox="0 0 ${W} ${H}">
+        <defs>
+          <linearGradient id="heatAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--c1)" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="var(--c1)" stop-opacity="0.01" />
+          </linearGradient>
+        </defs>
+        ${weekendRects}
+        ${grid}
+        ${areaPath ? `<path d="${areaPath}" fill="url(#heatAreaGrad)" />` : ""}
+        ${heatPath ? `<path d="${heatPath}" fill="none" stroke="var(--c1)" stroke-width="2" stroke-linejoin="round" />` : ""}
+        ${maPath ? `<path d="${maPath}" fill="none" stroke="var(--c1)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.75" />` : ""}
+        ${pricePath ? `<path d="${pricePath}" fill="none" stroke="var(--c2)" stroke-width="2" stroke-linejoin="round" />` : ""}
+        ${peakMarks}
+        ${xTicks}
+        <line id="mainCross" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden" />
+        <circle id="mainDotH" r="4" fill="var(--c1)" stroke="var(--bg)" stroke-width="1.5" visibility="hidden" />
+        <circle id="mainDotP" r="4" fill="var(--c2)" stroke="var(--bg)" stroke-width="1.5" visibility="hidden" />
+        <rect id="mainHit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+      </svg>
+    `;
+
+    // Sub-chart (synced bar chart)
+    const SH = 128, sPadT = 10, sPadB = 22, sPlotH = SH - sPadT - sPadB;
+    const validSub = subArr.filter(v => v != null && v >= 0);
+    const sMax = Math.max(...validSub, 1) * 1.15;
+    const ySub = v => sPadT + sPlotH - (v / (sMax || 1)) * sPlotH;
+    const bw = Math.max(2, Math.min(12, plotW / Math.max(n, 1) * 0.68));
+    let subBars = "";
+    for (let i = 0; i < n; i++) {
+      const v = subArr[i];
+      if (v == null) continue;
+      const x = xOf(i) - bw / 2;
+      const y = ySub(v);
+      const bh = Math.max(1, sPadT + sPlotH - y);
+      let fill = "var(--c1)";
+      if (state.subMetric === "amount_yi") {
+        fill = win.pct_chg[i] == null ? "var(--muted)" : win.pct_chg[i] >= 0 ? "var(--danger)" : "var(--success)";
+      }
+      subBars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${fill}" opacity="0.65" />`;
+    }
+    const subTicks = [0, sMax / 2, sMax].map(v => {
+      const y = ySub(v);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1" />
+        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${state.subMetric === "amount_yi" ? v.toFixed(1) : fmtNum(v, 0)}</text>`;
+    }).join("");
+
+    document.getElementById("subChart").innerHTML = `
+      <svg id="subSvg" viewBox="0 0 ${W} ${SH}">
+        ${subTicks}
+        ${subBars}
+        <line id="subCross" x1="0" y1="${sPadT}" x2="0" y2="${sPadT + sPlotH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden" />
+        <rect id="subHit" x="${padL}" y="${sPadT}" width="${plotW}" height="${sPlotH}" fill="transparent" style="cursor:crosshair;" />
+      </svg>
+    `;
+
+    // Synced hover interaction
+    const tip = document.getElementById("mainTooltip");
+    const box = document.getElementById("mainChartBox");
+    const mainCross = document.getElementById("mainCross");
+    const subCross = document.getElementById("subCross");
+    const dotH = document.getElementById("mainDotH");
+    const dotP = document.getElementById("mainDotP");
+
+    function onMove(ev, svgEl) {
+      const rect = svgEl.getBoundingClientRect();
+      const relX = (ev.clientX - rect.left) / rect.width * W;
+      const idx = Math.max(0, Math.min(n - 1, Math.round((relX - padL) / plotW * (n - 1))));
+      const x = xOf(idx);
+      mainCross.setAttribute("x1", x); mainCross.setAttribute("x2", x); mainCross.setAttribute("visibility", "visible");
+      subCross.setAttribute("x1", x); subCross.setAttribute("x2", x); subCross.setAttribute("visibility", "visible");
+      if (heatArr[idx] != null) {
+        dotH.setAttribute("cx", x); dotH.setAttribute("cy", yHeat(heatArr[idx])); dotH.setAttribute("visibility", "visible");
+      } else dotH.setAttribute("visibility", "hidden");
+      if (priceArr[idx] != null) {
+        dotP.setAttribute("cx", x); dotP.setAttribute("cy", yPrice(priceArr[idx])); dotP.setAttribute("visibility", "visible");
+      } else dotP.setAttribute("visibility", "hidden");
+
+      const d = dates[idx];
+      tip.innerHTML = `
+        <div class="tooltip-title">${d}（${weekdayLabel(d)}${isTd[idx] ? "" : " · 休市"}）</div>
+        <div class="tooltip-row"><span>${esc(mInfo.label)}</span><b>${fmtNum(heatArr[idx], mInfo.digits)}</b></div>
+        <div class="tooltip-row"><span>7 日均线</span><span>${fmtNum(ma7Arr[idx], 1)}</span></div>
+        <div class="tooltip-row"><span>搜索人数</span><span>${fmtNum(win.user_num[idx])}</span></div>
+        <div class="tooltip-row"><span>互动量</span><span>${fmtNum(win.engage_num[idx])}</span></div>
+        <div class="tooltip-row"><span>${kwObj.code ? "收盘价" : "板块等权指数"}</span><b>${priceArr[idx] != null ? priceArr[idx].toFixed(2) : "休市"}</b></div>
+        <div class="tooltip-row"><span>日涨跌幅</span><span>${win.pct_chg[idx] != null ? fmtChg(win.pct_chg[idx]) : "—"}</span></div>
+        <div class="tooltip-row"><span>成交额</span><span>${win.amount_yi[idx] != null ? win.amount_yi[idx].toFixed(2) + " 亿" : "—"}</span></div>
+      `;
+      tip.style.display = "block";
+      const boxRect = box.getBoundingClientRect();
+      let left = ev.clientX - boxRect.left + 14;
+      if (left + tip.offsetWidth > boxRect.width - 8) left = ev.clientX - boxRect.left - tip.offsetWidth - 14;
+      tip.style.left = Math.max(8, left) + "px";
+      tip.style.top = "12px";
+    }
+    function onLeave() {
+      mainCross.setAttribute("visibility", "hidden");
+      subCross.setAttribute("visibility", "hidden");
+      dotH.setAttribute("visibility", "hidden");
+      dotP.setAttribute("visibility", "hidden");
+      tip.style.display = "none";
+    }
+    const mainSvg = document.getElementById("mainSvg");
+    const subSvg = document.getElementById("subSvg");
+    document.getElementById("mainHit").addEventListener("mousemove", e => onMove(e, mainSvg));
+    document.getElementById("mainHit").addEventListener("mouseleave", onLeave);
+    document.getElementById("subHit").addEventListener("mousemove", e => onMove(e, subSvg));
+    document.getElementById("subHit").addEventListener("mouseleave", onLeave);
+
+    // Correlations & Peaks
+    const c = kwObj.correlations || {};
+    const fmtCorr = v => v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(3);
+    document.getElementById("corrRow").innerHTML = `
+      <div class="mini-box">
+        <div class="lbl">热度 vs 成交额（近 ${c.n_days || "—"} 交易日 Spearman）</div>
+        <div class="val ${chgClass(c.heat_vs_amount)}">${fmtCorr(c.heat_vs_amount)}</div>
+      </div>
+      <div class="mini-box">
+        <div class="lbl">热度日变化 vs 当日涨跌幅</div>
+        <div class="val ${chgClass(c.heat_chg_vs_ret_same)}">${fmtCorr(c.heat_chg_vs_ret_same)}</div>
+      </div>
+      <div class="mini-box">
+        <div class="lbl">热度日变化 vs 未来 5 交易日收益</div>
+        <div class="val ${chgClass(c.heat_chg_vs_ret_5d)}">${fmtCorr(c.heat_chg_vs_ret_5d)}</div>
+      </div>
+    `;
+
+    const peaksHtml = (kwObj.peaks || []).map((pk, idx) => `
+      <div class="peak-chip">
+        <b>峰值 #${idx + 1}</b> · ${pk.date}（指数 <b>${fmtNum(pk.search_score)}</b>）
+        ${pk.trading_date ? `→ ${pk.trading_date} 收 ${pk.close != null ? pk.close.toFixed(2) : "—"} <span class="${chgClass(pk.pct_chg)}">${fmtChg(pk.pct_chg)}</span>` : ""}
+      </div>
+    `).join("");
+    document.getElementById("peaksList").innerHTML = peaksHtml;
+  }
+
+  /* ===================== 多词横向对比图 ===================== */
+  function renderCompare() {
+    const activeKws = state.data.keywords.filter(k => k.status === "ok" && k.series);
+    // Keep only valid selected keywords
+    state.compareKeywords = state.compareKeywords.filter(kw => activeKws.some(k => k.keyword === kw));
+    if (state.compareKeywords.length === 0 && activeKws.length) {
+      state.compareKeywords = activeKws.slice(0, 4).map(k => k.keyword);
+    }
+
+    const chipWrap = document.getElementById("compareChips");
+    chipWrap.innerHTML = activeKws.map(k => {
+      const idx = state.compareKeywords.indexOf(k.keyword);
+      const on = idx >= 0;
+      const color = on ? CMP_COLORS[idx % CMP_COLORS.length] : "var(--faint)";
+      return `<button class="cmp-chip ${on ? "on" : ""}" data-kw="${esc(k.keyword)}" type="button" style="${on ? `border-color:${color};` : ""}">
+        <span class="dot" style="background:${color}"></span>${esc(k.keyword)}
+      </button>`;
+    }).join("");
+
+    chipWrap.querySelectorAll(".cmp-chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const kw = btn.dataset.kw;
+        const i = state.compareKeywords.indexOf(kw);
+        if (i >= 0) {
+          if (state.compareKeywords.length > 1) state.compareKeywords.splice(i, 1);
+        } else if (state.compareKeywords.length < 5) {
+          state.compareKeywords.push(kw);
+        } else {
+          state.compareKeywords.shift();
+          state.compareKeywords.push(kw);
+        }
+        renderCompare();
+      });
+    });
+
+    const chosen = state.compareKeywords.map(kw => activeKws.find(k => k.keyword === kw)).filter(Boolean);
+    if (!chosen.length) return;
+
+    // Unified date axis from first chosen keyword sliced to window
+    const baseWin = sliceWindow(chosen[0].series, state.days);
+    const dates = baseWin.dates;
+    const n = dates.length;
+
+    const seriesList = chosen.map((k, idx) => {
+      const map = new Map();
+      const sDates = k.series.dates;
+      const sVals = k.series[state.metric];
+      for (let i = 0; i < sDates.length; i++) map.set(sDates[i], sVals[i]);
+      const raw = dates.map(d => map.has(d) ? map.get(d) : null);
+      let vals = raw;
+      if (state.compareNorm === "index100") {
+        const valid = raw.filter(v => v != null && v > 0);
+        const base = valid.length ? valid[0] : 1;
+        vals = raw.map(v => v != null ? v / base * 100 : null);
+      } else if (state.compareNorm === "zscore") {
+        vals = raw.map((v, i) => {
+          if (v == null) return null;
+          const w = raw.slice(Math.max(0, i - 29), i + 1).filter(x => x != null);
+          if (w.length < 5) return null;
+          const mean = w.reduce((a, b) => a + b, 0) / w.length;
+          const std = Math.sqrt(w.reduce((a, b) => a + (b - mean) ** 2, 0) / w.length);
+          return std > 0 ? (v - mean) / std : 0;
+        });
+      }
+      return { keyword: k.keyword, color: CMP_COLORS[idx % CMP_COLORS.length], vals, raw };
+    });
+
+    const W = 1040, H = 270, padL = 56, padR = 24, padT = 16, padB = 26;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
+
+    const allV = seriesList.flatMap(s => s.vals).filter(v => v != null && Number.isFinite(v));
+    let vMin = allV.length ? Math.min(...allV) : 0;
+    let vMax = allV.length ? Math.max(...allV) : 100;
+    if (state.compareNorm === "raw") vMin = 0;
+    const vPad = (vMax - vMin) * 0.1 || 1;
+    vMax += vPad;
+    if (state.compareNorm !== "raw") vMin -= vPad;
+    const yOf = v => padT + plotH - ((v - vMin) / (vMax - vMin || 1)) * plotH;
+
+    let grid = "";
+    for (let t = 0; t <= 4; t++) {
+      const ratio = t / 4;
+      const y = padT + plotH * (1 - ratio);
+      const val = vMin + (vMax - vMin) * ratio;
+      grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1" />`;
+      grid += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${state.compareNorm === "zscore" ? val.toFixed(1) : fmtNum(val, 0)}</text>`;
+    }
+    if (state.compareNorm === "index100" && vMin < 100 && vMax > 100) {
+      const y100 = yOf(100);
+      grid += `<line x1="${padL}" y1="${y100.toFixed(1)}" x2="${W - padR}" y2="${y100.toFixed(1)}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3" opacity="0.6" />`;
+    }
+    if (state.compareNorm === "zscore" && vMin < 0 && vMax > 0) {
+      const y0 = yOf(0);
+      grid += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 3" opacity="0.6" />`;
+    }
+
+    const xTickCount = Math.min(7, n);
+    let xTicks = "";
+    for (let t = 0; t < xTickCount; t++) {
+      const i = Math.round(t * (n - 1) / Math.max(xTickCount - 1, 1));
+      xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
+    }
+
+    const paths = seriesList.map(s => {
+      let d = "", open = false;
+      for (let i = 0; i < n; i++) {
+        if (s.vals[i] == null) continue;
+        d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(s.vals[i]).toFixed(1)}`;
+        open = true;
+      }
+      return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" />`;
+    }).join("");
+
+    document.getElementById("cmpChart").innerHTML = `
+      <svg id="cmpSvg" viewBox="0 0 ${W} ${H}">
+        ${grid}
+        ${paths}
+        ${xTicks}
+        <line id="cmpCross" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden" />
+        <rect id="cmpHit" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+      </svg>
+    `;
+
+    const tip = document.getElementById("cmpTooltip");
+    const box = document.getElementById("cmpChartBox");
+    const cross = document.getElementById("cmpCross");
+    const svg = document.getElementById("cmpSvg");
+    document.getElementById("cmpHit").addEventListener("mousemove", ev => {
+      const rect = svg.getBoundingClientRect();
+      const relX = (ev.clientX - rect.left) / rect.width * W;
+      const idx = Math.max(0, Math.min(n - 1, Math.round((relX - padL) / plotW * (n - 1))));
+      const x = xOf(idx);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      const d = dates[idx];
+      tip.innerHTML = `<div class="tooltip-title">${d}（${weekdayLabel(d)}）</div>` +
+        seriesList.map(s => {
+          const val = s.vals[idx];
+          const disp = val == null ? "—" : state.compareNorm === "zscore" ? (val > 0 ? "+" : "") + val.toFixed(2) + "σ" : state.compareNorm === "index100" ? val.toFixed(1) : fmtNum(val, 0);
+          return `<div class="tooltip-row"><span><span class="dot" style="background:${s.color};margin-right:6px;"></span>${esc(s.keyword)}</span><b>${disp}</b></div>`;
+        }).join("");
+      tip.style.display = "block";
+      const boxRect = box.getBoundingClientRect();
+      let left = ev.clientX - boxRect.left + 14;
+      if (left + tip.offsetWidth > boxRect.width - 8) left = ev.clientX - boxRect.left - tip.offsetWidth - 14;
+      tip.style.left = Math.max(8, left) + "px";
+      tip.style.top = "12px";
+    });
+    document.getElementById("cmpHit").addEventListener("mouseleave", () => {
+      cross.setAttribute("visibility", "hidden");
+      tip.style.display = "none";
+    });
+  }
+
+  function selectKeyword(kw, scroll) {
+    state.selectedKeyword = kw;
+    renderTable();
+    renderDetail();
+    if (scroll) {
+      document.getElementById("detailTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function renderAll() {
+    if (!state.data) return;
+    renderSources();
+    renderMetaAndKpis();
+    renderTable();
+    renderDetail();
+    renderCompare();
+  }
+
+  /* ===================== 事件绑定 ===================== */
+  function bindControls() {
+    document.querySelectorAll("#windowPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#windowPills .pill").forEach(b => b.classList.remove("on"));
+        btn.classList.add("on");
+        state.days = Number(btn.dataset.days);
+        renderDetail();
+        renderCompare();
+      });
+    });
+
+    document.getElementById("metricSelect").addEventListener("change", e => {
+      state.metric = e.target.value;
+      renderTable();
+      renderDetail();
+      renderCompare();
+    });
+
+    document.querySelectorAll("#subChartPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#subChartPills .pill").forEach(b => b.classList.remove("on"));
+        btn.classList.add("on");
+        state.subMetric = btn.dataset.sub;
+        renderDetail();
+      });
+    });
+
+    document.getElementById("toggleMa7").addEventListener("change", e => { state.showMa7 = e.target.checked; renderDetail(); });
+    document.getElementById("togglePeaks").addEventListener("change", e => { state.showPeaks = e.target.checked; renderDetail(); });
+
+    document.querySelectorAll("#normPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#normPills .pill").forEach(b => b.classList.remove("on"));
+        btn.classList.add("on");
+        state.compareNorm = btn.dataset.norm;
+        renderCompare();
+      });
+    });
+
+    document.getElementById("searchInput").addEventListener("input", e => { state.search = e.target.value; renderTable(); });
+    document.getElementById("catFilter").addEventListener("change", e => { state.category = e.target.value; renderTable(); });
+    document.getElementById("statusFilter").addEventListener("change", e => { state.statusFilter = e.target.value; renderTable(); });
+    document.getElementById("clearFilterBtn").addEventListener("click", () => {
+      state.search = ""; state.category = ""; state.statusFilter = "";
+      document.getElementById("searchInput").value = "";
+      document.getElementById("catFilter").value = "";
+      document.getElementById("statusFilter").value = "";
+      renderTable();
+    });
+    document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
+
+    document.querySelectorAll("#rankTable th[data-sort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        if (state.sortKey === k) state.sortDir *= -1;
+        else { state.sortKey = k; state.sortDir = k === "keyword" ? 1 : -1; }
+        renderTable();
+      });
+    });
+  }
+
+  /* ===================== 初始化加载 ===================== */
+  async function boot() {
+    initTheme();
+    bindControls();
+    const params = new URLSearchParams(window.location.search);
+    const initKw = params.get("keyword");
+    try {
+      const res = await fetch("./data/heat-latest.json?v=" + Math.floor(Date.now() / 60000));
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      state.data = await res.json();
+      populateCategories();
+      const firstOk = state.data.keywords.find(k => k.status === "ok");
+      state.selectedKeyword = (initKw && state.data.keywords.some(k => k.keyword === initKw && k.status === "ok"))
+        ? initKw
+        : (firstOk ? firstOk.keyword : null);
+      renderAll();
+    } catch (err) {
+      const box = document.getElementById("loadError");
+      box.style.display = "block";
+      box.textContent = "加载热点数据失败（" + err.message + "）。若本地双击打开 HTML，浏览器可能拦截 fetch 本地 JSON，请通过 GitHub Pages 或本地 HTTP 服务访问。";
+      document.getElementById("metaStrip").textContent = "数据加载失败";
+    }
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

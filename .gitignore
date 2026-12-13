@@ -27,6 +27,10 @@ reports/hog-cycle-asf-2027/data/processed/zhuwang_*.csv
 reports/hog-cycle-asf-2027/data/processed/mysteel_*.csv
 reports/hog-cycle-asf-2027/data/processed/sales_ann_text.csv
 reports/hog-cycle-asf-2027/data/processed/industry_checks/monthly_price_crosscheck.csv
+
+# 生猪热点面板的本地状态、原始响应归档、费用台账与行情缓存只留本地
+reports/hog-heat/_local/
+
 __pycache__/
 
 .jekyll-cache/
