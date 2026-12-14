@@ -407,12 +407,66 @@
     padding: 5px 10px;
     margin-bottom: 8px;
   }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 6px; align-items: center; }
+  .legend { display: flex; gap: 8px 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 6px; align-items: center; }
   .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-  .sw { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
+  .legend-item.interactive { cursor: pointer; padding: 2px 6px; border-radius: 5px; transition: background 0.12s, opacity 0.12s; }
+  .legend-item.interactive:hover { background: var(--card-hi); color: var(--fg); }
+  .legend-item.dimmed { opacity: 0.45; }
+  .sw { width: 12px; height: 3px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
   .sw.box { width: 9px; height: 9px; border-radius: 2px; }
+  .sw.dash { background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px); height: 2.5px; }
+  .ent-chip {
+    font: inherit;
+    font-size: 12.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    border: 1.5px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    transition: all 0.12s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    user-select: none;
+  }
+  .ent-chip:hover { border-color: var(--accent); color: var(--fg); }
+  .ent-chip.on { color: var(--fg); font-weight: 600; background: var(--card-hi); }
+  .ent-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .preset-bar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    background: var(--card);
+    border: 1px solid var(--hair);
+    border-radius: 8px;
+    margin-bottom: 9px;
+  }
+  .preset-btn {
+    font: inherit;
+    font-size: 11.5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    transition: all 0.12s;
+    white-space: nowrap;
+  }
+  .preset-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .preset-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .chart-wrap { position: relative; width: 100%; touch-action: pan-y; }
   .chart-wrap svg { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
+  #dualSvg .chart-series { transition: opacity 0.12s ease; }
+  #dualSvg.has-focus .chart-series { opacity: 0.12 !important; }
+  #dualSvg.has-focus .chart-series.focused { opacity: 1 !important; stroke-width: 3.1 !important; }
+  .tt-tbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 11.5px; }
+  .tt-tbl th, .tt-tbl td { padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); text-align: right; white-space: nowrap; }
+  .tt-tbl th:first-child, .tt-tbl td:first-child { text-align: left; }
+  .tt-tbl tr:last-child td { border-bottom: none; }
   .nav-wrap {
     margin-top: 6px;
     padding-top: 6px;
@@ -458,7 +512,7 @@
     line-height: 1.55;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
     min-width: 225px;
-    max-width: 320px;
+    max-width: 380px;
     display: none;
   }
   .tt-head { font-weight: 700; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.14); display: flex; justify-content: space-between; gap: 8px; }
@@ -615,14 +669,18 @@
   </h2>
 
   <div class="chart-card">
-    <div class="bar">
+    <div class="preset-bar">
+      <span class="small muted" style="font-weight:600;">快捷对比:</span>
+      <button class="preset-btn" data-preset="core2" type="button">牧原 + 东瑞</button>
+      <button class="preset-btn" data-preset="my_kw" type="button">牧原 + 生猪 + 猪价</button>
+      <button class="preset-btn" data-preset="top4" type="button">一线+二线 4 企</button>
+      <button class="preset-btn" data-preset="all7" type="button">全部 7 股</button>
+      <button class="preset-btn" data-preset="all9" type="button">全部 9 标的</button>
+      <button class="preset-btn" data-preset="single" type="button">仅看当前单股</button>
+      <span class="small faint" id="selCountBadge" style="margin-left:auto;">已选 1 个 · 点击下方芯片可自由多选（1–9个）</span>
+    </div>
+    <div class="bar" style="margin-bottom:8px;">
       <div class="row" id="entityChips"></div>
-      <div class="row">
-        <label class="small muted" for="cmpSelect">对比叠加:</label>
-        <select class="cmp-select" id="cmpSelect" aria-label="叠加对比标的">
-          <option value="">无（单股模式）</option>
-        </select>
-      </div>
     </div>
 
     <div class="bar" style="gap:8px;">
@@ -655,6 +713,7 @@
         <label class="toggle-lbl" id="lblHs300" style="display:none;"><input type="checkbox" id="chkHs300" checked> 沪深300</label>
         <label class="toggle-lbl" id="lblXhsSub" style="display:none;"><input type="checkbox" id="chkXhsSub" checked> 叠加用户/互动</label>
         <label class="toggle-lbl" id="lblDySub" style="display:none;"><input type="checkbox" id="chkDySub" checked> 叠加搜索热度</label>
+        <label class="toggle-lbl" id="lblLogHeat" style="display:none;"><input type="checkbox" id="chkLogHeat"> 对数纵轴</label>
       </div>
     </div>
 
@@ -782,14 +841,28 @@
 
   const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
   const MIN_SPAN = 14;
+  // 9 high-distinction colors (readable on both light & dark backgrounds)
+  const ENTITY_COLORS = {
+    "002714.SZ": "#dc2626",   // 牧原股份 · 朱红
+    "001201.SZ": "#2563eb",   // 东瑞股份 · 皇家蓝
+    "605296.SH": "#059669",   // 神农集团 · 翡翠绿
+    "02419.HK":  "#9333ea",   // 德康农牧 · 紫罗兰
+    "603477.SH": "#d97706",   // 巨星农牧 · 琥珀橙
+    "002840.SZ": "#0891b2",   // 华统股份 · 青蓝
+    "600975.SH": "#db2777",   // 新五丰   · 洋红
+    "KW_SHENGZHU": "#65a30d", // 生猪     · 橄榄绿
+    "KW_ZHUJIA":   "#4f46e5", // 猪价     · 靛蓝
+  };
+  const FALLBACK_COLORS = ["#dc2626", "#2563eb", "#059669", "#9333ea", "#d97706", "#0891b2", "#db2777", "#65a30d", "#4f46e5"];
+  const colorOf = (eid, idx = 0) => ENTITY_COLORS[eid] || FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+
   const state = {
     manifest: null,
     data: null,
     liveQuotes: {},
     hkdCny: 0.8531,
     rtLabel: "静态基线",
-    selectedId: "001201.SZ",
-    compareId: "",
+    selectedIds: ["001201.SZ"],
     heatView: "composite", // composite | xhs | douyin | em | split3
     mktMode: "kline",      // kline | pct | excess
     presetDays: 90,
@@ -800,6 +873,7 @@
     showHs300: true,
     showXhsSub: true,
     showDySub: true,
+    logScaleHeat: false,
     modeToast: "",
     tier2Open: true,
     sortKey: null,
@@ -1010,7 +1084,7 @@
       <div class="pulse-top"><span>行业热词脉冲</span><span class="badge b-flat">2/2 社媒源</span></div>
       <div class="kw-pill-row">
         ${sectorKws.map(e => {
-          const on = state.selectedId === e.entity_id;
+          const on = state.selectedIds.includes(e.entity_id);
           return `<button class="kw-pulse-btn ${on ? "active" : ""}" data-eid="${esc(e.entity_id)}" type="button">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <b>${esc(e.name)}</b>
@@ -1034,7 +1108,7 @@
       const m = getEntityLiveMarket(e);
       const l = e.latest;
       const v = e.valuation || {};
-      const sel = state.selectedId === e.entity_id;
+      const sel = state.selectedIds.includes(e.entity_id);
       const isFull = e.coverage >= 0.99;
       const hColor = sigmaColor(l.h_sigma);
       const emPctStr = l.em_pct_rank != null ? `Top ${(l.em_pct_rank * 100).toFixed(1)}%` : "—";
@@ -1167,32 +1241,96 @@
     });
   }
 
-  function renderEntityChips() {
-    const wrap = document.getElementById("entityChips");
-    wrap.innerHTML = state.data.entities.map(e => {
-      const on = state.selectedId === e.entity_id;
-      const star = e.tier === 1 ? "★ " : "";
-      return `<button class="pill ${on ? "on" : ""}" data-eid="${esc(e.entity_id)}" type="button">${star}${esc(e.name)}</button>`;
-    }).join("");
-    wrap.querySelectorAll(".pill").forEach(btn => {
-      btn.addEventListener("click", () => selectEntity(btn.dataset.eid, false));
+  function applySeriesFocus(eid) {
+    const svg = document.getElementById("dualSvg");
+    if (!svg) return;
+    if (!eid) {
+      svg.classList.remove("has-focus");
+      svg.querySelectorAll(".chart-series.focused").forEach(el => el.classList.remove("focused"));
+      document.querySelectorAll("#chartLegend .legend-item.interactive").forEach(el => el.classList.remove("dimmed"));
+      return;
+    }
+    svg.classList.add("has-focus");
+    svg.querySelectorAll(".chart-series").forEach(el => {
+      el.classList.toggle("focused", el.dataset.eid === eid);
     });
-
-    // Populate compare-stock selector (exclude currently selected stock)
-    const sel = document.getElementById("cmpSelect");
-    const stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.entity_id !== state.selectedId);
-    if (state.compareId === state.selectedId) state.compareId = "";
-    sel.innerHTML = `<option value="">无（单股模式）</option>` + stocks.map(s => `<option value="${esc(s.entity_id)}" ${state.compareId === s.entity_id ? "selected" : ""}>+ 对比 ${esc(s.name)}</option>`).join("");
+    document.querySelectorAll("#chartLegend .legend-item.interactive").forEach(el => {
+      el.classList.toggle("dimmed", el.dataset.eid !== eid);
+    });
   }
 
-  function syncToolbarUi(ent, effectiveMktMode) {
+  function getSelectedEntities() {
+    const byId = new Map(state.data.entities.map(e => [e.entity_id, e]));
+    let list = state.selectedIds.map(id => byId.get(id)).filter(Boolean);
+    if (!list.length) {
+      list = [state.data.entities[0]];
+      state.selectedIds = [list[0].entity_id];
+    }
+    return list;
+  }
+
+  function renderEntityChips() {
+    const wrap = document.getElementById("entityChips");
+    const selSet = new Set(state.selectedIds);
+    wrap.innerHTML = state.data.entities.map((e, idx) => {
+      const on = selSet.has(e.entity_id);
+      const col = colorOf(e.entity_id, idx);
+      const star = e.tier === 1 ? "★ " : "";
+      const style = on ? `style="border-color:${col};"` : "";
+      return `<button class="ent-chip ${on ? "on" : ""}" data-eid="${esc(e.entity_id)}" ${style} type="button" title="${on ? "点击取消叠加（悬停高亮曲线）" : "点击加入同屏对比"}">
+        <span class="ent-dot" style="background:${on ? col : "var(--border)"};"></span>
+        <span>${star}${esc(e.name)}</span>
+      </button>`;
+    }).join("");
+    wrap.querySelectorAll(".ent-chip").forEach(btn => {
+      const eid = btn.dataset.eid;
+      btn.addEventListener("click", () => toggleEntity(eid));
+      btn.addEventListener("mouseenter", () => { if (state.selectedIds.length >= 2 && state.selectedIds.includes(eid)) applySeriesFocus(eid); });
+      btn.addEventListener("mouseleave", () => applySeriesFocus(null));
+    });
+
+    const badge = document.getElementById("selCountBadge");
+    if (badge) {
+      badge.textContent = state.selectedIds.length === 1
+        ? "单标的模式（支持前复权 K 线）· 点击芯片自由多选对比（1–9个）"
+        : `已同屏对比 ${state.selectedIds.length} 个标的 · 悬停芯片或图例高亮单条曲线`;
+    }
+    // Highlight matching preset button if exact match
+    const curKey = [...state.selectedIds].sort().join(",");
+    const presetMap = getPresetMap();
+    document.querySelectorAll(".preset-btn").forEach(b => {
+      const pk = b.dataset.preset;
+      const target = presetMap[pk];
+      const match = pk !== "single" && target && ([...target].sort().join(",") === curKey);
+      b.classList.toggle("on", !!match);
+    });
+  }
+
+  function getPresetMap() {
+    const allEnts = state.data ? state.data.entities : [];
+    const stocks = allEnts.filter(e => e.entity_type === "stock").map(e => e.entity_id);
+    const kws = allEnts.filter(e => e.entity_type === "sector_kw").map(e => e.entity_id);
+    return {
+      core2: ["002714.SZ", "001201.SZ"],
+      my_kw: ["002714.SZ", ...kws],
+      top4: ["002714.SZ", "001201.SZ", "605296.SH", "02419.HK"],
+      all7: stocks,
+      all9: [...stocks, ...kws],
+      single: [state.selectedIds[0] || "001201.SZ"],
+    };
+  }
+
+  function syncToolbarUi(selEnts, effectiveMktMode) {
+    const isMulti = selEnts.length >= 2;
+    const ent = selEnts[0];
     document.querySelectorAll("#heatViewTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.hview === state.heatView));
     document.querySelectorAll("#mktModeTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.mmode === effectiveMktMode));
-    document.getElementById("lblMa").style.display = effectiveMktMode === "kline" ? "" : "none";
+    document.getElementById("lblMa").style.display = (!isMulti && effectiveMktMode === "kline") ? "" : "none";
     document.getElementById("lblSector").style.display = effectiveMktMode === "pct" ? "" : "none";
     document.getElementById("lblHs300").style.display = effectiveMktMode === "pct" ? "" : "none";
-    document.getElementById("lblXhsSub").style.display = state.heatView === "xhs" ? "" : "none";
-    document.getElementById("lblDySub").style.display = (state.heatView === "douyin" && ent.source_mask.douyin) ? "" : "none";
+    document.getElementById("lblXhsSub").style.display = (!isMulti && state.heatView === "xhs") ? "" : "none";
+    document.getElementById("lblDySub").style.display = (!isMulti && state.heatView === "douyin" && ent.source_mask.douyin) ? "" : "none";
+    document.getElementById("lblLogHeat").style.display = (isMulti && (state.heatView === "xhs" || state.heatView === "douyin")) ? "" : "none";
 
     const toastEl = document.getElementById("modeToast");
     if (state.modeToast) {
@@ -1270,27 +1408,36 @@
   }
 
   function renderDualChart() {
-    const ent = state.data.entities.find(e => e.entity_id === state.selectedId) || state.data.entities[0];
-    if (!ent) return;
-    state.selectedId = ent.entity_id;
+    const selEnts = getSelectedEntities();
+    const isMulti = selEnts.length >= 2;
+    const ent = selEnts[0];
+    const selStocks = selEnts.filter(e => e.entity_type === "stock");
+    const hasSectorKw = selEnts.some(e => e.entity_type === "sector_kw");
 
-    // Resolve effective market mode (K-line only for single stock; auto-fallback to % for sector keyword or multi-stock compare)
-    const cmpEnt = state.compareId ? state.data.entities.find(e => e.entity_id === state.compareId) : null;
+    // Resolve effective market mode: K-line only when 1 stock selected; auto-switch to % on multi-entity or sector_kw
     let effectiveMktMode = state.mktMode;
     let autoToast = "";
     if (effectiveMktMode === "kline") {
-      if (ent.entity_type !== "stock") {
+      if (isMulti) {
+        effectiveMktMode = "pct";
+        autoToast = `已同屏对比 ${selEnts.length} 个标的，行情下轨已自动切换至「相对涨跌幅」同基日比较（点「仅看当前单股」或「K 线图」可切回单股 K 线）。`;
+      } else if (ent.entity_type !== "stock") {
         effectiveMktMode = "pct";
         autoToast = "板块热词无个股 K 线，已自动切换为「相对涨跌幅」展示养殖ETF与沪深300。";
-      } else if (cmpEnt) {
-        effectiveMktMode = "pct";
-        autoToast = `已叠加对比「${cmpEnt.name}」，多股同屏比较已自动切换至「相对涨跌幅」同基日视图。`;
       }
+    } else if (effectiveMktMode === "excess" && !selStocks.length) {
+      effectiveMktMode = "pct";
+      autoToast = "仅选板块热词时无个股超额收益，已切换为「相对涨跌幅」。";
     }
     state.modeToast = autoToast;
-    syncToolbarUi(ent, effectiveMktMode);
+    syncToolbarUi(selEnts, effectiveMktMode);
 
-    document.getElementById("chartTitle").innerHTML = `${esc(ent.name)} <span class="mono small muted">${esc(ent.entity_id)}</span> <span class="badge ${ent.coverage >= 0.99 ? "b-full" : "b-part"}">${esc(ent.coverage_badge)}</span>`;
+    if (isMulti) {
+      const names = selEnts.length <= 4 ? selEnts.map(e => e.name).join(" vs ") : `${selEnts.slice(0, 3).map(e => e.name).join(" · ")} 等 ${selEnts.length} 个标的同屏对比`;
+      document.getElementById("chartTitle").innerHTML = `${esc(names)} <span class="badge b-flat mono">${selEnts.length} 标的同屏</span>`;
+    } else {
+      document.getElementById("chartTitle").innerHTML = `${esc(ent.name)} <span class="mono small muted">${esc(ent.entity_id)}</span> <span class="badge ${ent.coverage >= 0.99 ? "b-full" : "b-part"}">${esc(ent.coverage_badge)}</span>`;
+    }
 
     const allDates = ent.series.dates;
     const totalN = allDates.length;
@@ -1300,23 +1447,69 @@
     const isTd = state.data.benchmarks.is_trading_day.slice(s0, s1);
     document.getElementById("rangeBadge").textContent = `${dates[0]} ~ ${dates[n - 1]} · ${n}天`;
 
-    // Slice upper-track arrays
-    const hArr = ent.series.h.slice(s0, s1);
-    const scoreArr = ent.series.score.slice(s0, s1);
-    const covArr = ent.series.coverage.slice(s0, s1);
-    const xhsZ = ent.series.xhs_z.slice(s0, s1);
-    const dyZ = ent.series.dy_z.slice(s0, s1);
-    const emZ = ent.series.em_z.slice(s0, s1);
-    const xhsSearch = (ent.series.xhs_search || []).slice(s0, s1);
-    const xhsUser = (ent.series.xhs_user || []).slice(s0, s1);
-    const xhsEngage = (ent.series.xhs_engage || []).slice(s0, s1);
-    const dyHot = (ent.series.dy_idx || []).slice(s0, s1);
-    const dySearch = (ent.series.dy_search || []).slice(s0, s1);
-    const emRank = (ent.series.em_rank || []).slice(s0, s1);
-    const emPct = (ent.series.em_pct || []).slice(s0, s1);
-    const notesArr = (ent.series.peak_note || []).slice(s0, s1);
+    // Benchmarks slice
+    const secAdj = state.data.benchmarks.hog_sector.adj_close.slice(s0, s1);
+    const hsAdj = state.data.benchmarks.hs300.adj_close.slice(s0, s1);
 
-    // Slice market arrays
+    // Fixed common base day t0 across all selected stocks + benchmarks
+    let t0 = -1;
+    for (let i = 0; i < n; i++) {
+      const allStOk = selStocks.every(e => e.series.adj_close[s0 + i] != null);
+      if (allStOk && secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
+    }
+    if (t0 < 0) {
+      for (let i = 0; i < n; i++) {
+        if (secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
+      }
+    }
+    const toCumPct = (arr) => {
+      if (!arr || t0 < 0) return new Array(n).fill(null);
+      let base = arr[t0];
+      let bIdx = t0;
+      if (base == null) {
+        bIdx = arr.findIndex((v, idx) => idx >= t0 && v != null);
+        base = bIdx >= 0 ? arr[bIdx] : null;
+      }
+      if (base == null) return new Array(n).fill(null);
+      return arr.map((v, i) => (i < bIdx || v == null) ? null : (v / base - 1) * 100);
+    };
+    const toExcessVsSec = (arr) => {
+      if (!arr || t0 < 0) return new Array(n).fill(null);
+      const stB = arr[t0], secB = secAdj[t0];
+      if (stB == null || secB == null) return new Array(n).fill(null);
+      return arr.map((v, i) => (i < t0 || v == null || secAdj[i] == null) ? null : ((v / stB) / (secAdj[i] / secB) - 1) * 100);
+    };
+    const secCum = toCumPct(secAdj);
+    const hsCum = toCumPct(hsAdj);
+
+    // Pre-slice every selected entity
+    const entSlices = selEnts.map((e, idx) => {
+      const stAdj = e.series.adj_close.slice(s0, s1);
+      return {
+        ent: e,
+        eid: e.entity_id,
+        color: colorOf(e.entity_id, idx),
+        isKw: e.entity_type === "sector_kw",
+        h: e.series.h.slice(s0, s1),
+        score: e.series.score.slice(s0, s1),
+        cov: e.series.coverage.slice(s0, s1),
+        xhsZ: e.series.xhs_z.slice(s0, s1),
+        dyZ: e.series.dy_z.slice(s0, s1),
+        emZ: e.series.em_z.slice(s0, s1),
+        xhsSearch: (e.series.xhs_search || []).slice(s0, s1),
+        xhsUser: (e.series.xhs_user || []).slice(s0, s1),
+        xhsEngage: (e.series.xhs_engage || []).slice(s0, s1),
+        dyHot: (e.series.dy_idx || []).slice(s0, s1),
+        dySearch: (e.series.dy_search || []).slice(s0, s1),
+        emRank: (e.series.em_rank || []).slice(s0, s1),
+        emPct: (e.series.em_pct || []).slice(s0, s1),
+        notes: (e.series.peak_note || []).slice(s0, s1),
+        stAdj,
+        stCum: e.entity_type === "stock" ? toCumPct(stAdj) : null,
+        rsSec: e.entity_type === "stock" ? toExcessVsSec(stAdj) : null,
+      };
+    });
+    const p0 = entSlices[0];
     const openArr = (ent.series.open || []).slice(s0, s1);
     const highArr = (ent.series.high || []).slice(s0, s1);
     const lowArr = (ent.series.low || []).slice(s0, s1);
@@ -1325,58 +1518,42 @@
     const pctDayArr = (ent.series.pct_chg || []).slice(s0, s1);
     const ma5Arr = computeTradingMA(qfqCloseAll, 5).slice(s0, s1);
     const ma20Arr = computeTradingMA(qfqCloseAll, 20).slice(s0, s1);
+    const rsVsHs = p0.stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || hsAdj[i] == null || p0.stAdj[t0] == null || hsAdj[t0] == null) ? null : ((v / p0.stAdj[t0]) / (hsAdj[i] / hsAdj[t0]) - 1) * 100);
 
-    const stAdj = ent.series.adj_close.slice(s0, s1);
-    const cmpAdj = cmpEnt ? cmpEnt.series.adj_close.slice(s0, s1) : null;
-    const secAdj = state.data.benchmarks.hog_sector.adj_close.slice(s0, s1);
-    const hsAdj = state.data.benchmarks.hs300.adj_close.slice(s0, s1);
-
-    // Fixed common base day t0 for % / excess modes
-    let t0 = -1;
-    for (let i = 0; i < n; i++) {
-      const okSt = ent.entity_type !== "stock" || stAdj[i] != null;
-      const okCmp = !cmpAdj || cmpAdj[i] != null;
-      if (okSt && okCmp && secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
-    }
-    if (t0 < 0) t0 = stAdj.findIndex(v => v != null);
-    if (t0 < 0) t0 = secAdj.findIndex(v => v != null);
-
-    const toCumPct = (arr) => {
-      if (!arr || t0 < 0 || arr[t0] == null) return (arr || []).map(() => null);
-      const base = arr[t0];
-      return arr.map((v, i) => (i < t0 || v == null) ? null : (v / base - 1) * 100);
-    };
-    const stCum = toCumPct(stAdj);
-    const cmpCum = cmpAdj ? toCumPct(cmpAdj) : null;
-    const secCum = toCumPct(secAdj);
-    const hsCum = toCumPct(hsAdj);
-    const rsVsSec = stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || secAdj[i] == null || stAdj[t0] == null || secAdj[t0] == null) ? null : ((v / stAdj[t0]) / (secAdj[i] / secAdj[t0]) - 1) * 100);
-    const rsVsHs = stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || hsAdj[i] == null || stAdj[t0] == null || hsAdj[t0] == null) ? null : ((v / stAdj[t0]) / (hsAdj[i] / hsAdj[t0]) - 1) * 100);
-
-    // Empty-source / data-horizon banner
+    // Empty-source / explanatory banner
     const emptyBar = document.getElementById("emptySrcBar");
-    let topEmptyMsg = "";
-    if (state.heatView === "douyin" && !ent.source_mask.douyin) {
-      topEmptyMsg = `「${ent.name}」暂未收录于抖音指数（已收录：牧原股份、神农集团、华统股份、生猪、猪价）`;
+    if (!isMulti && state.heatView === "douyin" && !ent.source_mask.douyin) {
       emptyBar.style.display = "flex";
       emptyBar.innerHTML = `
-        <span>ℹ️ ${esc(topEmptyMsg)}，上轨留空避免误导。</span>
+        <span>ℹ️ 「${esc(ent.name)}」暂未收录于抖音指数（已收录：牧原股份、神农集团、华统股份、生猪、猪价），上轨留空避免误导。</span>
         <div class="row">
           <button class="pill" type="button" data-jump-eid="002714.SZ">查看牧原抖音</button>
           <button class="pill" type="button" data-jump-eid="605296.SH">查看神农抖音</button>
           <button class="pill" type="button" data-jump-hview="composite">切回综合热度 (4:4:2)</button>
         </div>
       `;
-    } else if (state.heatView === "em" && !ent.source_mask.em) {
-      topEmptyMsg = `板块词「${ent.name}」无个股东财人气排名`;
+    } else if (!isMulti && state.heatView === "em" && !ent.source_mask.em) {
       emptyBar.style.display = "flex";
       emptyBar.innerHTML = `
-        <span>ℹ️ ${esc(topEmptyMsg)}，可查看小红书或抖音原生趋势。</span>
+        <span>ℹ️ 板块词「${esc(ent.name)}」无个股东财人气排名，可查看小红书或抖音原生趋势。</span>
         <div class="row">
           <button class="pill" type="button" data-jump-hview="xhs">看小红书</button>
           <button class="pill" type="button" data-jump-hview="douyin">看抖音</button>
         </div>
       `;
+    } else if (isMulti && state.heatView === "douyin") {
+      const missingDy = entSlices.filter(s => !s.ent.source_mask.douyin).map(s => s.ent.name);
+      const indexedDy = entSlices.filter(s => s.ent.source_mask.douyin);
+      if (missingDy.length) {
+        emptyBar.style.display = "flex";
+        emptyBar.innerHTML = `<span>ℹ️ 抖音指数多标的对比：<b>${esc(missingDy.join("、"))}</b> 暂未收录于抖音指数（图例与悬浮框已标「未收录」），当前绘制 ${indexedDy.length} 条已收录曲线。</span>` +
+          (!indexedDy.length ? `<button class="pill" type="button" data-jump-hview="composite">切回综合热度</button>` : "");
+      } else {
+        emptyBar.style.display = "none";
+      }
+    } else if (isMulti && state.heatView === "split3") {
+      emptyBar.style.display = "flex";
+      emptyBar.innerHTML = `<span>ℹ️ 「三源同屏拆解」适用于单标的；多标的模式下已为您叠加各标的综合热度 σ（可切上方「小红书 / 抖音 / 东财人气」对比单源原生指标）。</span>`;
     } else if (state.heatView === "xhs") {
       const firstXhsIdx = (ent.series.xhs_search || []).findIndex(v => v != null);
       if (firstXhsIdx > s0) {
@@ -1388,11 +1565,12 @@
       } else {
         emptyBar.style.display = "none";
       }
-    } else if (state.heatView === "em" && ent.em_pool_type === "hk_us") {
-      const firstEmIdx = (ent.series.em_rank || []).findIndex(v => v != null);
+    } else if (state.heatView === "em" && entSlices.some(s => s.ent.em_pool_type === "hk_us")) {
+      const dk = entSlices.find(s => s.ent.em_pool_type === "hk_us");
+      const firstEmIdx = (dk.ent.series.em_rank || []).findIndex(v => v != null);
       emptyBar.style.display = "flex";
       emptyBar.innerHTML = `
-        <span>🇭🇰 德康农牧采用<b>东财港美股合并人气池</b>（容量 ${ent.latest.em_pool_size || 2814} 只，近 120 天序列），纵轴越靠上代表排名越靠前。</span>
+        <span>🇭🇰 德康农牧采用<b>东财港美股合并人气池</b>（容量 ${dk.ent.latest.em_pool_size || 2814} 只，近 120 天序列；A 股池约 5,600 只），纵轴越靠上代表排名越靠前。</span>
         ${firstEmIdx > s0 ? `<button class="pill" type="button" data-snap-start="${firstEmIdx}">贴合 120D 港股排名区间</button>` : ""}
       `;
     } else {
@@ -1403,10 +1581,10 @@
     emptyBar.querySelectorAll("[data-snap-start]").forEach(b => b.addEventListener("click", () => setViewRange(Number(b.dataset.snapStart), totalN - 1, totalN, true)));
 
     // Geometry
-    const W = 1060, H = 446;
+    const W = 1060, H = 452;
     const padL = 62, padR = 26;
     const plotW = W - padL - padR;
-    const topT = 18, topH = 170, gap = 28, botT = topT + topH + gap, botH = 198;
+    const topT = 18, topH = 176, gap = 28, botT = topT + topH + gap, botH = 198;
     const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
 
     const buildPath = (arr, yFn, breakOnNull = false) => {
@@ -1435,7 +1613,7 @@
       return out;
     };
 
-    // Weekend shading across both tracks
+    // Weekend bands across both tracks
     const step = plotW / Math.max(n - 1, 1);
     let wkBands = "";
     for (let i = 0; i < n; i++) {
@@ -1447,149 +1625,81 @@
       }
     }
 
-    // ==================== UPPER TRACK (5 platform views) ====================
+    // ==================== UPPER TRACK (Single OR Multi 2..9 across all 5 views) ====================
     let topGrids = "", topMarks = "", topTitle = "", topLegend = "";
     let yTopForCross = () => null;
     let topDotColor = "var(--accent)";
 
-    if (state.heatView === "composite" || state.heatView === "split3") {
-      const allH = state.heatView === "composite"
-        ? hArr.filter(v => v != null && Number.isFinite(v))
-        : [...xhsZ, ...dyZ, ...emZ].filter(v => v != null && Number.isFinite(v));
-      const hLo = Math.min(-2.2, ...(allH.length ? allH : [-2])) - 0.3;
-      const hHi = Math.max(2.6, ...(allH.length ? allH : [2.5])) + 0.4;
-      const yTop = v => topT + topH - ((v - hLo) / (hHi - hLo || 1)) * topH;
-      const yZeroH = yTop(0);
-
-      for (const tv of [-2, 0, 1.5, 3].filter(v => v >= hLo && v <= hHi)) {
-        const y = yTop(tv);
-        topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? "var(--border)" : "var(--hair)"}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 1.5 ? 'stroke-dasharray="3 3"' : ""}/>`;
-        topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
-      }
-
-      if (state.heatView === "composite") {
-        topTitle = "上轨 · 综合异常热度 H (4:4:2 · σ)";
-        topLegend = `
-          <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>飙升(≥2σ)</span>
-          <span class="legend-item"><span class="sw box" style="background:var(--warn)"></span>升温(≥1σ)</span>
-          <span class="legend-item"><span class="sw box" style="background:var(--cool)"></span>降温(≤-1σ)</span>
-        `;
-        const bw = Math.max(1.8, Math.min(10, plotW / Math.max(n, 1) * 0.68));
-        for (let i = 0; i < n; i++) {
-          const hv = hArr[i];
-          if (hv == null) continue;
-          const x = xOf(i) - bw / 2;
-          const y1 = yTop(hv);
-          const y = Math.min(y1, yZeroH);
-          const bh = Math.max(1.2, Math.abs(y1 - yZeroH));
-          const lowCov = covArr[i] != null && covArr[i] < 0.5;
-          topMarks += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${lowCov ? 0.35 : 0.8}"/>`;
-        }
-        for (const pk of (ent.peaks || []).filter(p => dates.includes(p.date))) {
-          const idx = dates.indexOf(pk.date);
-          if (idx < 0 || hArr[idx] == null) continue;
-          const cx = xOf(idx), cy = yTop(hArr[idx]);
-          topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--up)" stroke="var(--bg)" stroke-width="1.5"/>`;
-          topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">${pk.date.slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
-        }
-        yTopForCross = idx => hArr[idx] != null ? yTop(hArr[idx]) : null;
-      } else {
-        topTitle = "上轨 · 三源同屏标准化拆解 (σ · 看哪家平台最先起热)";
-        topLegend = `
-          <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>小红书 σ</span>
-          ${ent.source_mask.douyin ? '<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>抖音 σ</span>' : '<span class="legend-item faint">抖音(未收录)</span>'}
-          ${ent.source_mask.em ? '<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>东财人气 σ</span>' : '<span class="legend-item faint">东财(无排名)</span>'}
-        `;
-        topMarks += `<path d="${buildPath(xhsZ, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2" opacity="0.95"/>`;
-        if (ent.source_mask.douyin) topMarks += `<path d="${buildPath(dyZ, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2" opacity="0.95"/>`;
-        if (ent.source_mask.em) topMarks += `<path d="${buildPath(emZ, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2" opacity="0.95"/>`;
-        yTopForCross = idx => {
-          const v = xhsZ[idx] ?? dyZ[idx] ?? emZ[idx];
-          return v != null ? yTop(v) : null;
-        };
-      }
-    } else if (state.heatView === "xhs") {
-      topTitle = "上轨 · 小红书蒲公英原生热度（searchScore 主线）";
-      topDotColor = "var(--c-xhs)";
-      topLegend = `
-        <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>searchScore (主线)</span>
-        ${state.showXhsSub ? '<span class="legend-item"><span class="sw" style="background:var(--accent);opacity:0.7"></span>userNum (独立用户 · 相对缩放)</span><span class="legend-item"><span class="sw" style="background:var(--warn);opacity:0.75"></span>engageNum (互动量 · 相对缩放)</span>' : ""}
-      `;
-      const vals = xhsSearch.filter(v => v != null && Number.isFinite(v));
-      const vLo = 0;
-      const vHi = Math.max(10, ...(vals.length ? vals : [10])) * 1.15;
-      const yTop = v => topT + topH - ((v - vLo) / (vHi - vLo || 1)) * topH;
-      for (let k = 0; k <= 3; k++) {
-        const tv = vLo + (vHi - vLo) * (k / 3);
-        const y = yTop(tv);
-        topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
-        topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
-      }
-      if (vals.length) {
-        topMarks += `<path d="${buildArea(xhsSearch, yTop, topT + topH)}" fill="var(--c-xhs)" opacity="0.14"/>`;
-        topMarks += `<path d="${buildPath(xhsSearch, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2.2"/>`;
-        if (state.showXhsSub) {
-          const uMax = Math.max(1, ...xhsUser.filter(v => v != null));
-          const eMax = Math.max(1, ...xhsEngage.filter(v => v != null));
-          const ySub = (v, mx) => topT + topH - (v / (mx * 1.18)) * topH;
-          topMarks += `<path d="${buildPath(xhsUser, v => ySub(v, uMax), true)}" fill="none" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.78"/>`;
-          topMarks += `<path d="${buildPath(xhsEngage, v => ySub(v, eMax), true)}" fill="none" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="2 3" opacity="0.82"/>`;
-        }
-      } else {
-        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前时间区间暂无小红书数据，请向右拖动时间轴查看近 91 天</text>`;
-      }
-      yTopForCross = idx => xhsSearch[idx] != null ? yTop(xhsSearch[idx]) : null;
-    } else if (state.heatView === "douyin") {
-      topTitle = "上轨 · 抖音巨量算数原生指数（综合热度 + 搜索热度 + 峰值气泡）";
-      topDotColor = "var(--c-dy)";
-      topLegend = ent.source_mask.douyin
-        ? `<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>综合热度</span>${state.showDySub ? '<span class="legend-item"><span class="sw" style="background:var(--cool)"></span>搜索热度</span>' : ""}<span class="legend-item"><span class="sw box" style="background:var(--up)"></span>峰值事件气泡</span>`
-        : `<span class="legend-item faint">抖音指数未收录该标的</span>`;
-      if (!ent.source_mask.douyin) {
-        topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
-        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 - 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">${esc(ent.name)} 暂未收录于抖音指数</text>`;
-        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 16}" text-anchor="middle" font-size="11.5" fill="var(--faint)">可点击上方快捷按钮查看「牧原股份 / 神农集团 / 华统股份 / 生猪 / 猪价」抖音原值，或切回「综合热度」</text>`;
-      } else {
-        const vals = [...dyHot, ...(state.showDySub ? dySearch : [])].filter(v => v != null && Number.isFinite(v));
-        const vLo = 0;
-        const vHi = Math.max(100, ...(vals.length ? vals : [100])) * 1.15;
-        const yTop = v => topT + topH - ((v - vLo) / (vHi - vLo || 1)) * topH;
-        for (let k = 0; k <= 3; k++) {
-          const tv = vLo + (vHi - vLo) * (k / 3);
+    if (isMulti) {
+      // ---------- MULTI-ENTITY UPPER TRACK (2..9 entities) ----------
+      const lineWidth = selEnts.length >= 6 ? 1.7 : 2.1;
+      if (state.heatView === "composite" || state.heatView === "split3") {
+        topTitle = `上轨 · 多标的综合异常热度 H 对比 (${selEnts.length} 条曲线 · σ)`;
+        const allVals = entSlices.flatMap(s => s.h).filter(v => v != null && Number.isFinite(v));
+        const hLo = Math.min(-2.0, ...(allVals.length ? allVals : [-2])) - 0.3;
+        const hHi = Math.max(2.5, ...(allVals.length ? allVals : [2.5])) + 0.4;
+        const yTop = v => topT + topH - ((v - hLo) / (hHi - hLo || 1)) * topH;
+        for (const tv of [-2, 0, 1.5, 3].filter(v => v >= hLo && v <= hHi)) {
           const y = yTop(tv);
-          topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
-          topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
+          topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? "var(--border)" : "var(--hair)"}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 1.5 ? 'stroke-dasharray="3 3"' : ""}/>`;
+          topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
         }
-        topMarks += `<path d="${buildArea(dyHot, yTop, topT + topH)}" fill="var(--c-dy)" opacity="0.14"/>`;
-        topMarks += `<path d="${buildPath(dyHot, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2.2"/>`;
-        if (state.showDySub) {
-          topMarks += `<path d="${buildPath(dySearch, yTop, true)}" fill="none" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+        for (const s of entSlices) {
+          const dash = s.isKw ? ' stroke-dasharray="6 3"' : "";
+          topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(s.h, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round"${dash} opacity="0.92"/>`;
         }
-        // Peak event bubbles from Douyin top_point_list
-        for (let i = 0; i < n; i++) {
-          if (notesArr[i] && dyHot[i] != null) {
-            const cx = xOf(i), cy = yTop(dyHot[i]);
-            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--up)" stroke="var(--bg)" stroke-width="1.6"/>`;
-            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">🔥 ${dates[i].slice(5)}</text>`;
+        topLegend = entSlices.map(s => `<span class="legend-item interactive" data-eid="${esc(s.eid)}"><span class="sw ${s.isKw ? "dash" : ""}" style="${s.isKw ? "color:" + s.color : "background:" + s.color}"></span>${esc(s.ent.name)}${s.ent.coverage < 0.99 && !s.isKw ? '<span class="faint">(2/3)</span>' : ""}</span>`).join("");
+        yTopForCross = idx => p0.h[idx] != null ? yTop(p0.h[idx]) : null;
+      } else if (state.heatView === "xhs" || state.heatView === "douyin") {
+        const isDy = state.heatView === "douyin";
+        topTitle = isDy
+          ? `上轨 · 多标的抖音原生综合热度对比${state.logScaleHeat ? "（对数纵轴）" : ""}`
+          : `上轨 · 多标的小红书 searchScore 原生对比${state.logScaleHeat ? "（对数纵轴）" : ""}`;
+        const getArr = s => isDy ? s.dyHot : s.xhsSearch;
+        const vals = entSlices.flatMap(s => getArr(s)).filter(v => v != null && Number.isFinite(v) && v >= 0);
+        if (vals.length) {
+          const useLog = state.logScaleHeat;
+          const mapV = v => useLog ? Math.log10(Math.max(1, v)) : v;
+          const vMinRaw = useLog ? Math.max(1, Math.min(...vals.filter(v => v > 0), 1)) : 0;
+          const vMaxRaw = Math.max(10, ...vals);
+          const loM = useLog ? Math.floor(Math.log10(vMinRaw) * 10) / 10 : 0;
+          const hiM = useLog ? Math.log10(vMaxRaw) * 1.06 + 0.1 : vMaxRaw * 1.15;
+          const yTop = v => topT + topH - ((mapV(v) - loM) / (hiM - loM || 1)) * topH;
+          for (let k = 0; k <= 3; k++) {
+            const mv = loM + (hiM - loM) * (k / 3);
+            const tv = useLog ? Math.pow(10, mv) : mv;
+            const y = topT + topH - (k / 3) * topH;
+            topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+            topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
           }
-        }
-        yTopForCross = idx => dyHot[idx] != null ? yTop(dyHot[idx]) : null;
-      }
-    } else if (state.heatView === "em") {
-      const poolLbl = ent.em_pool_type === "hk_us" ? `港美股池 (${ent.latest.em_pool_size || 2814}只)` : `A股全市场池 (~${ent.latest.em_pool_size || 5600}只)`;
-      topTitle = `上轨 · 东方财富人气排名倒序走势（越靠上排名越靠前 · ${poolLbl}）`;
-      topDotColor = "var(--c-em)";
-      topLegend = ent.source_mask.em
-        ? `<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>人气排名倒序 (#1 在顶部)</span><span class="legend-item faint">悬浮查看精准名次与市场百分位</span>`
-        : `<span class="legend-item faint">板块词无个股人气排名</span>`;
-      if (!ent.source_mask.em) {
-        topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
-        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">板块热词「${esc(ent.name)}」无个股东财人气排名</text>`;
-      } else {
-        const vals = emRank.filter(v => v != null && v > 0);
-        if (!vals.length) {
-          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前区间暂无东财人气排名数据，请向右拖动时间轴</text>`;
+          for (const s of entSlices) {
+            if (isDy && !s.ent.source_mask.douyin) continue;
+            const arr = getArr(s);
+            const dash = s.isKw ? ' stroke-dasharray="6 3"' : "";
+            topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(arr, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round"${dash} opacity="0.92"/>`;
+            if (isDy) {
+              for (let i = 0; i < n; i++) {
+                if (s.notes[i] && arr[i] != null) {
+                  topMarks += `<circle class="chart-series" data-eid="${esc(s.eid)}" cx="${xOf(i).toFixed(1)}" cy="${yTop(arr[i]).toFixed(1)}" r="4" fill="${s.color}" stroke="var(--bg)" stroke-width="1.3"/>`;
+                }
+              }
+            }
+          }
+          yTopForCross = idx => {
+            for (const s of entSlices) { const a = getArr(s); if (a[idx] != null) return yTop(a[idx]); }
+            return null;
+          };
         } else {
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前区间与已选标的暂无该平台原生数据</text>`;
+        }
+        topLegend = entSlices.map(s => {
+          const missing = isDy && !s.ent.source_mask.douyin;
+          return `<span class="legend-item interactive" data-eid="${esc(s.eid)}" style="${missing ? "opacity:0.55;" : ""}"><span class="sw ${s.isKw ? "dash" : ""}" style="${s.isKw ? "color:" + s.color : "background:" + s.color}"></span>${esc(s.ent.name)}${missing ? '<span class="faint">(未收录)</span>' : ""}</span>`;
+        }).join("");
+      } else if (state.heatView === "em") {
+        topTitle = `上轨 · 多标的东财人气倒序排名对比（#1 在顶部，越靠上人气越高）`;
+        const vals = entSlices.flatMap(s => s.emRank).filter(v => v != null && v > 0);
+        if (vals.length) {
           const rMin = Math.max(1, Math.min(...vals));
           const rMax = Math.max(rMin + 5, Math.max(...vals));
           const useLog = (rMax / rMin) >= 6;
@@ -1597,7 +1707,6 @@
           const mMin = mapV(rMin), mMax = mapV(rMax);
           const padM = (mMax - mMin) * 0.12 || 0.2;
           const loM = Math.max(0, mMin - padM), hiM = mMax + padM;
-          // INVERTED: smaller rank -> smaller y (HIGHER on screen!)
           const yTop = v => topT + ((mapV(v) - loM) / (hiM - loM || 1)) * topH;
           for (let k = 0; k <= 3; k++) {
             const mv = loM + (hiM - loM) * (k / 3);
@@ -1606,28 +1715,196 @@
             topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
             topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">#${rk}</text>`;
           }
-          topMarks += `<path d="${buildArea(emRank, yTop, topT + topH)}" fill="var(--c-em)" opacity="0.14"/>`;
-          topMarks += `<path d="${buildPath(emRank, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2.2"/>`;
-          // Annotate best rank in visible window
-          let bestIdx = -1, bestVal = Infinity;
-          for (let i = 0; i < n; i++) { if (emRank[i] != null && emRank[i] < bestVal) { bestVal = emRank[i]; bestIdx = i; } }
-          if (bestIdx >= 0) {
-            const cx = xOf(bestIdx), cy = yTop(bestVal);
-            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--c-em)" stroke="var(--bg)" stroke-width="1.5"/>`;
-            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--c-em)">区间最高 #${bestVal}</text>`;
+          for (const s of entSlices) {
+            if (!s.ent.source_mask.em) continue;
+            topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(s.emRank, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round" opacity="0.92"/>`;
           }
-          yTopForCross = idx => emRank[idx] != null ? yTop(emRank[idx]) : null;
+          yTopForCross = idx => {
+            for (const s of entSlices) { if (s.emRank[idx] != null) return yTop(s.emRank[idx]); }
+            return null;
+          };
+        } else {
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">已选标的暂无东财个股人气排名</text>`;
+        }
+        topLegend = entSlices.map(s => {
+          const noEm = !s.ent.source_mask.em;
+          const hkTag = s.ent.em_pool_type === "hk_us" ? '<span class="faint">(港美池)</span>' : "";
+          return `<span class="legend-item interactive" data-eid="${esc(s.eid)}" style="${noEm ? "opacity:0.55;" : ""}"><span class="sw" style="background:${s.color}"></span>${esc(s.ent.name)}${noEm ? '<span class="faint">(无排名)</span>' : hkTag}</span>`;
+        }).join("");
+      }
+    } else {
+      // ---------- SINGLE-ENTITY UPPER TRACK (rich single-stock / keyword views) ----------
+      const hArr = p0.h, covArr = p0.cov, xhsZ = p0.xhsZ, dyZ = p0.dyZ, emZ = p0.emZ;
+      const xhsSearch = p0.xhsSearch, xhsUser = p0.xhsUser, xhsEngage = p0.xhsEngage;
+      const dyHot = p0.dyHot, dySearch = p0.dySearch, emRank = p0.emRank, notesArr = p0.notes;
+
+      if (state.heatView === "composite" || state.heatView === "split3") {
+        const allH = state.heatView === "composite"
+          ? hArr.filter(v => v != null && Number.isFinite(v))
+          : [...xhsZ, ...dyZ, ...emZ].filter(v => v != null && Number.isFinite(v));
+        const hLo = Math.min(-2.2, ...(allH.length ? allH : [-2])) - 0.3;
+        const hHi = Math.max(2.6, ...(allH.length ? allH : [2.5])) + 0.4;
+        const yTop = v => topT + topH - ((v - hLo) / (hHi - hLo || 1)) * topH;
+        const yZeroH = yTop(0);
+
+        for (const tv of [-2, 0, 1.5, 3].filter(v => v >= hLo && v <= hHi)) {
+          const y = yTop(tv);
+          topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? "var(--border)" : "var(--hair)"}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 1.5 ? 'stroke-dasharray="3 3"' : ""}/>`;
+          topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
+        }
+
+        if (state.heatView === "composite") {
+          topTitle = "上轨 · 综合异常热度 H (4:4:2 · σ)";
+          topLegend = `
+            <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>飙升(≥2σ)</span>
+            <span class="legend-item"><span class="sw box" style="background:var(--warn)"></span>升温(≥1σ)</span>
+            <span class="legend-item"><span class="sw box" style="background:var(--cool)"></span>降温(≤-1σ)</span>
+          `;
+          const bw = Math.max(1.8, Math.min(10, plotW / Math.max(n, 1) * 0.68));
+          for (let i = 0; i < n; i++) {
+            const hv = hArr[i];
+            if (hv == null) continue;
+            const x = xOf(i) - bw / 2;
+            const y1 = yTop(hv);
+            const y = Math.min(y1, yZeroH);
+            const bh = Math.max(1.2, Math.abs(y1 - yZeroH));
+            const lowCov = covArr[i] != null && covArr[i] < 0.5;
+            topMarks += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${lowCov ? 0.35 : 0.8}"/>`;
+          }
+          for (const pk of (ent.peaks || []).filter(p => dates.includes(p.date))) {
+            const idx = dates.indexOf(pk.date);
+            if (idx < 0 || hArr[idx] == null) continue;
+            const cx = xOf(idx), cy = yTop(hArr[idx]);
+            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--up)" stroke="var(--bg)" stroke-width="1.5"/>`;
+            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">${pk.date.slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
+          }
+          yTopForCross = idx => hArr[idx] != null ? yTop(hArr[idx]) : null;
+        } else {
+          topTitle = "上轨 · 三源同屏标准化拆解 (σ · 看哪家平台最先起热)";
+          topLegend = `
+            <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>小红书 σ</span>
+            ${ent.source_mask.douyin ? '<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>抖音 σ</span>' : '<span class="legend-item faint">抖音(未收录)</span>'}
+            ${ent.source_mask.em ? '<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>东财人气 σ</span>' : '<span class="legend-item faint">东财(无排名)</span>'}
+          `;
+          topMarks += `<path d="${buildPath(xhsZ, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2" opacity="0.95"/>`;
+          if (ent.source_mask.douyin) topMarks += `<path d="${buildPath(dyZ, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2" opacity="0.95"/>`;
+          if (ent.source_mask.em) topMarks += `<path d="${buildPath(emZ, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2" opacity="0.95"/>`;
+          yTopForCross = idx => { const v = xhsZ[idx] ?? dyZ[idx] ?? emZ[idx]; return v != null ? yTop(v) : null; };
+        }
+      } else if (state.heatView === "xhs") {
+        topTitle = "上轨 · 小红书蒲公英原生热度（searchScore 主线）";
+        topDotColor = "var(--c-xhs)";
+        topLegend = `
+          <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>searchScore (主线)</span>
+          ${state.showXhsSub ? '<span class="legend-item"><span class="sw" style="background:var(--accent);opacity:0.7"></span>userNum (独立用户 · 相对缩放)</span><span class="legend-item"><span class="sw" style="background:var(--warn);opacity:0.75"></span>engageNum (互动量 · 相对缩放)</span>' : ""}
+        `;
+        const vals = xhsSearch.filter(v => v != null && Number.isFinite(v));
+        const vHi = Math.max(10, ...(vals.length ? vals : [10])) * 1.15;
+        const yTop = v => topT + topH - (v / (vHi || 1)) * topH;
+        for (let k = 0; k <= 3; k++) {
+          const tv = vHi * (k / 3);
+          const y = yTop(tv);
+          topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+          topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
+        }
+        if (vals.length) {
+          topMarks += `<path d="${buildArea(xhsSearch, yTop, topT + topH)}" fill="var(--c-xhs)" opacity="0.14"/>`;
+          topMarks += `<path d="${buildPath(xhsSearch, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2.2"/>`;
+          if (state.showXhsSub) {
+            const uMax = Math.max(1, ...xhsUser.filter(v => v != null));
+            const eMax = Math.max(1, ...xhsEngage.filter(v => v != null));
+            const ySub = (v, mx) => topT + topH - (v / (mx * 1.18)) * topH;
+            topMarks += `<path d="${buildPath(xhsUser, v => ySub(v, uMax), true)}" fill="none" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.78"/>`;
+            topMarks += `<path d="${buildPath(xhsEngage, v => ySub(v, eMax), true)}" fill="none" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="2 3" opacity="0.82"/>`;
+          }
+        } else {
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前时间区间暂无小红书数据，请向右拖动时间轴查看近 91 天</text>`;
+        }
+        yTopForCross = idx => xhsSearch[idx] != null ? yTop(xhsSearch[idx]) : null;
+      } else if (state.heatView === "douyin") {
+        topTitle = "上轨 · 抖音巨量算数原生指数（综合热度 + 搜索热度 + 峰值气泡）";
+        topDotColor = "var(--c-dy)";
+        topLegend = ent.source_mask.douyin
+          ? `<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>综合热度</span>${state.showDySub ? '<span class="legend-item"><span class="sw" style="background:var(--cool)"></span>搜索热度</span>' : ""}<span class="legend-item"><span class="sw box" style="background:var(--up)"></span>峰值事件气泡</span>`
+          : `<span class="legend-item faint">抖音指数未收录该标的</span>`;
+        if (!ent.source_mask.douyin) {
+          topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 - 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">${esc(ent.name)} 暂未收录于抖音指数</text>`;
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 16}" text-anchor="middle" font-size="11.5" fill="var(--faint)">可点击上方快捷按钮查看「牧原股份 / 神农集团 / 华统股份 / 生猪 / 猪价」抖音原值，或切回「综合热度」</text>`;
+        } else {
+          const vals = [...dyHot, ...(state.showDySub ? dySearch : [])].filter(v => v != null && Number.isFinite(v));
+          const vHi = Math.max(100, ...(vals.length ? vals : [100])) * 1.15;
+          const yTop = v => topT + topH - (v / (vHi || 1)) * topH;
+          for (let k = 0; k <= 3; k++) {
+            const tv = vHi * (k / 3);
+            const y = yTop(tv);
+            topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+            topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
+          }
+          topMarks += `<path d="${buildArea(dyHot, yTop, topT + topH)}" fill="var(--c-dy)" opacity="0.14"/>`;
+          topMarks += `<path d="${buildPath(dyHot, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2.2"/>`;
+          if (state.showDySub) topMarks += `<path d="${buildPath(dySearch, yTop, true)}" fill="none" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+          for (let i = 0; i < n; i++) {
+            if (notesArr[i] && dyHot[i] != null) {
+              const cx = xOf(i), cy = yTop(dyHot[i]);
+              topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--up)" stroke="var(--bg)" stroke-width="1.6"/>`;
+              topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">🔥 ${dates[i].slice(5)}</text>`;
+            }
+          }
+          yTopForCross = idx => dyHot[idx] != null ? yTop(dyHot[idx]) : null;
+        }
+      } else if (state.heatView === "em") {
+        const poolLbl = ent.em_pool_type === "hk_us" ? `港美股池 (${ent.latest.em_pool_size || 2814}只)` : `A股全市场池 (~${ent.latest.em_pool_size || 5600}只)`;
+        topTitle = `上轨 · 东方财富人气排名倒序走势（越靠上排名越靠前 · ${poolLbl}）`;
+        topDotColor = "var(--c-em)";
+        topLegend = ent.source_mask.em
+          ? `<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>人气排名倒序 (#1 在顶部)</span><span class="legend-item faint">悬浮查看精准名次与市场百分位</span>`
+          : `<span class="legend-item faint">板块词无个股人气排名</span>`;
+        if (!ent.source_mask.em) {
+          topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">板块热词「${esc(ent.name)}」无个股东财人气排名</text>`;
+        } else {
+          const vals = emRank.filter(v => v != null && v > 0);
+          if (!vals.length) {
+            topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前区间暂无东财人气排名数据，请向右拖动时间轴</text>`;
+          } else {
+            const rMin = Math.max(1, Math.min(...vals));
+            const rMax = Math.max(rMin + 5, Math.max(...vals));
+            const useLog = (rMax / rMin) >= 6;
+            const mapV = v => useLog ? Math.log10(Math.max(1, v)) : v;
+            const mMin = mapV(rMin), mMax = mapV(rMax);
+            const padM = (mMax - mMin) * 0.12 || 0.2;
+            const loM = Math.max(0, mMin - padM), hiM = mMax + padM;
+            const yTop = v => topT + ((mapV(v) - loM) / (hiM - loM || 1)) * topH;
+            for (let k = 0; k <= 3; k++) {
+              const mv = loM + (hiM - loM) * (k / 3);
+              const rk = Math.max(1, Math.round(useLog ? Math.pow(10, mv) : mv));
+              const y = topT + (k / 3) * topH;
+              topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+              topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">#${rk}</text>`;
+            }
+            topMarks += `<path d="${buildArea(emRank, yTop, topT + topH)}" fill="var(--c-em)" opacity="0.14"/>`;
+            topMarks += `<path d="${buildPath(emRank, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2.2"/>`;
+            let bestIdx = -1, bestVal = Infinity;
+            for (let i = 0; i < n; i++) { if (emRank[i] != null && emRank[i] < bestVal) { bestVal = emRank[i]; bestIdx = i; } }
+            if (bestIdx >= 0) {
+              const cx = xOf(bestIdx), cy = yTop(bestVal);
+              topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--c-em)" stroke="var(--bg)" stroke-width="1.5"/>`;
+              topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--c-em)">区间最高 #${bestVal}</text>`;
+            }
+            yTopForCross = idx => emRank[idx] != null ? yTop(emRank[idx]) : null;
+          }
         }
       }
     }
 
-    // ==================== LOWER TRACK (K-line / Cumulative % / Excess RS) ====================
+    // ==================== LOWER TRACK (Single K-line OR Multi-Entity Cumulative % / Excess RS) ====================
     let botGrids = "", botMarks = "", botTitle = "", botLegend = "";
     let yBotForCross = () => null;
     let botDotColor = "var(--c-stock)";
     let activeLines = [];
 
-    if (effectiveMktMode === "kline") {
+    if (!isMulti && effectiveMktMode === "kline") {
       const ccy = ent.currency === "HKD" ? "HK$" : "¥";
       botTitle = `下轨 · ${ent.name} 前复权 K 线图 (${ccy}) · 红涨绿跌`;
       botLegend = `
@@ -1653,7 +1930,6 @@
         botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${pv.toFixed(2)}</text>`;
       }
 
-      // Draw crisp Chinese-convention OHLC candlesticks (red up, green down)
       const cw = Math.max(2.2, Math.min(12, plotW / Math.max(n, 1) * 0.72));
       for (let i = 0; i < n; i++) {
         const o = openArr[i], h = highArr[i], l = lowArr[i], c = qfqCloseArr[i];
@@ -1674,19 +1950,28 @@
       yBotForCross = idx => qfqCloseArr[idx] != null ? yBot(qfqCloseArr[idx]) : null;
       botDotColor = "var(--up)";
     } else {
-      activeLines = effectiveMktMode === "excess"
-        ? [
-            { arr: rsVsSec, color: "var(--c-stock)", label: "相对养殖ETF超额", width: 2.2 },
-            { arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300超额", width: 1.8 },
-          ]
-        : [
-            ...(ent.entity_type === "stock" ? [{ arr: stCum, color: "var(--c-stock)", label: ent.name, width: 2.3 }] : []),
-            ...(cmpEnt && cmpCum ? [{ arr: cmpCum, color: "var(--purple)", label: cmpEnt.name, width: 2.0 }] : []),
-            ...(state.showSector ? [{ arr: secCum, color: "var(--c-sector)", label: "养殖ETF", width: 1.8 }] : []),
-            ...(state.showHs300 ? [{ arr: hsCum, color: "var(--c-hs300)", label: "沪深300", width: 1.6 }] : []),
-          ];
-      botTitle = `下轨 · ${effectiveMktMode === "excess" ? "相对超额收益 RS (%)" : "共同基日累计涨跌幅 (%)"}`;
-      botLegend = activeLines.map(l => `<span class="legend-item"><span class="sw" style="background:${l.color}"></span>${esc(l.label)}(%)</span>`).join("") + `<span class="legend-item faint">基日: ${t0 >= 0 ? dates[t0] : "—"}</span>`;
+      const mktWidth = selStocks.length >= 6 ? 1.65 : 2.1;
+      if (effectiveMktMode === "excess") {
+        activeLines = isMulti
+          ? entSlices.filter(s => !s.isKw).map(s => ({ eid: s.eid, arr: s.rsSec, color: s.color, label: `${s.ent.name} 超额`, width: mktWidth, dash: "" }))
+          : [
+              { eid: p0.eid, arr: p0.rsSec, color: "var(--c-stock)", label: "相对养殖ETF超额", width: 2.2, dash: "" },
+              { eid: "BENCH_HS300", arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300超额", width: 1.8, dash: ' stroke-dasharray="4 3"' },
+            ];
+        botTitle = isMulti ? "下轨 · 各股相对养殖ETF 超额收益 RS (%)" : "下轨 · 相对超额收益 RS (%)";
+      } else {
+        const includeSector = state.showSector || hasSectorKw;
+        activeLines = [
+          ...entSlices.filter(s => !s.isKw).map(s => ({ eid: s.eid, arr: s.stCum, color: isMulti ? s.color : "var(--c-stock)", label: s.ent.name, width: mktWidth, dash: "" })),
+          ...(includeSector ? [{ eid: "BENCH_SECTOR", arr: secCum, color: "var(--c-sector)", label: hasSectorKw ? "养殖ETF (板块代理)" : "养殖ETF", width: 1.6, dash: ' stroke-dasharray="5 3"' }] : []),
+          ...(state.showHs300 ? [{ eid: "BENCH_HS300", arr: hsCum, color: "var(--c-hs300)", label: "沪深300", width: 1.4, dash: ' stroke-dasharray="3 3"' }] : []),
+        ];
+        botTitle = `下轨 · 共同基日累计涨跌幅 (%)`;
+      }
+
+      const benchOnlyLeg = activeLines.filter(l => !isMulti || l.eid.startsWith("BENCH_"));
+      botLegend = benchOnlyLeg.map(l => `<span class="legend-item"><span class="sw ${l.dash ? "dash" : ""}" style="${l.dash ? "color:" + l.color : "background:" + l.color}"></span>${esc(l.label)}(%)</span>`).join("") +
+        `<span class="legend-item faint">基日: ${t0 >= 0 ? dates[t0] : "—"}</span>`;
 
       const allR = activeLines.flatMap(l => l.arr).filter(v => v != null && Number.isFinite(v));
       let rLo = allR.length ? Math.min(0, ...allR) : -5;
@@ -1705,7 +1990,7 @@
         const y0 = yBot(0);
         botGrids += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3"/>`;
       }
-      botMarks = activeLines.map(l => `<path d="${buildPath(l.arr, yBot, false)}" fill="none" stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"/>`).join("");
+      botMarks = activeLines.map(l => `<path class="chart-series" data-eid="${esc(l.eid)}" d="${buildPath(l.arr, yBot, false)}" fill="none" stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"${l.dash || ""} opacity="0.92"/>`).join("");
       yBotForCross = idx => (activeLines[0] && activeLines[0].arr[idx] != null) ? yBot(activeLines[0].arr[idx]) : null;
     }
 
@@ -1729,7 +2014,14 @@
       xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
     }
 
-    document.getElementById("chartLegend").innerHTML = `${topLegend}<span class="faint">|</span>${botLegend}`;
+    const legEl = document.getElementById("chartLegend");
+    legEl.innerHTML = `${topLegend}<span class="faint">|</span>${botLegend}`;
+    if (isMulti) {
+      legEl.querySelectorAll(".legend-item.interactive").forEach(item => {
+        item.addEventListener("mouseenter", () => applySeriesFocus(item.dataset.eid));
+        item.addEventListener("mouseleave", () => applySeriesFocus(null));
+      });
+    }
 
     document.getElementById("dualChartSvg").innerHTML = `
       <svg id="dualSvg" viewBox="0 0 ${W} ${H}">
@@ -1749,7 +2041,6 @@
       </svg>
     `;
 
-    // Save current chart geometry & tooltip builder for persistent 60fps wheel/drag/hover listeners
     const ccy = ent.currency === "HKD" ? "HK$" : "¥";
     chartGeo = {
       W, H, padL, padR, plotW, topT, botT, botH, n, totalN, s0, s1, dates, xOf,
@@ -1764,66 +2055,106 @@
         const x = xOf(idx);
         cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
         const yt = yTopForCross(idx);
-        if (yt != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yt); dotT.setAttribute("visibility", "visible"); }
+        if (!isMulti && yt != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yt); dotT.setAttribute("visibility", "visible"); }
         else dotT.setAttribute("visibility", "hidden");
         const yb = yBotForCross(idx);
-        if (yb != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yb); dotB.setAttribute("visibility", "visible"); }
+        if (!isMulti && yb != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yb); dotB.setAttribute("visibility", "visible"); }
         else dotB.setAttribute("visibility", "hidden");
 
         const d = dates[idx];
         const ev = evMap.get(d);
-        const noteTxt = notesArr[idx];
-        const covPct = covArr[idx] != null ? Math.round(covArr[idx] * 100) + "%" : "—";
 
-        let heatHtml = "";
-        if (state.heatView === "xhs") {
-          heatHtml = `
-            <div class="tt-row"><span>小红书 searchScore</span><b>${fmtCompact(xhsSearch[idx])} (${fmtSigned(xhsZ[idx], 2, "σ")})</b></div>
-            <div class="tt-row"><span>独立用户 userNum</span><span>${fmtCompact(xhsUser[idx])}</span></div>
-            <div class="tt-row"><span>笔记互动 engageNum</span><span>${fmtCompact(xhsEngage[idx])}</span></div>
+        if (isMulti) {
+          const heatColHdr = state.heatView === "xhs" ? "小红书" : state.heatView === "douyin" ? "抖音热度" : state.heatView === "em" ? "东财排名" : "综合热度";
+          const mktColHdr = effectiveMktMode === "excess" ? "相对板块" : "区间涨跌";
+          const rowsHtml = entSlices.map(s => {
+            let hVal = "—";
+            if (state.heatView === "xhs") {
+              hVal = s.xhsSearch[idx] != null ? `${fmtCompact(s.xhsSearch[idx])}` : "—";
+            } else if (state.heatView === "douyin") {
+              hVal = !s.ent.source_mask.douyin ? '<span style="opacity:0.6;">未收录</span>' : (s.dyHot[idx] != null ? fmtCompact(s.dyHot[idx]) : "—");
+            } else if (state.heatView === "em") {
+              hVal = !s.ent.source_mask.em ? '<span style="opacity:0.6;">无排名</span>' : (s.emRank[idx] != null ? `#${s.emRank[idx]}` : "—");
+            } else {
+              hVal = s.h[idx] != null ? `${fmt(s.score[idx], 0)} (${fmtSigned(s.h[idx], 1, "σ")})` : "—";
+            }
+            const mArr = effectiveMktMode === "excess" ? s.rsSec : s.stCum;
+            const mv = mArr ? mArr[idx] : null;
+            const mTxt = s.isKw ? '<span style="opacity:0.55;">板块词</span>' : (mv != null ? `<b style="color:${mv > 0 ? "#fca5a5" : mv < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(mv, 1)}</b>` : "—");
+            return `<tr>
+              <td><span class="ent-dot" style="background:${s.color};vertical-align:middle;margin-right:5px;"></span>${esc(s.ent.name)}</td>
+              <td>${hVal}</td>
+              <td>${mTxt}</td>
+            </tr>`;
+          }).join("");
+          const benchExtra = (effectiveMktMode === "pct" && (state.showSector || hasSectorKw || state.showHs300))
+            ? `<div class="tt-row" style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;opacity:0.85;"><span>基准参考</span><span>${(state.showSector || hasSectorKw) ? "养殖ETF " + fmtSigned(secCum[idx], 1) : ""}${state.showHs300 ? " · 沪深300 " + fmtSigned(hsCum[idx], 1) : ""}</span></div>`
+            : "";
+          const dyNote = entSlices.map(s => s.notes[idx] ? `${s.ent.name}: ${s.notes[idx]}` : "").filter(Boolean).join("；");
+          tip.innerHTML = `
+            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>${selEnts.length} 标的对比</span></div>
+            <table class="tt-tbl">
+              <thead><tr><th>标的</th><th>${heatColHdr}</th><th>${mktColHdr}</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+            ${benchExtra}
+            ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)}</div>` : ""}
+            ${dyNote ? `<div class="tt-note">🔥 抖音峰值：${esc(dyNote)}</div>` : ""}
           `;
-        } else if (state.heatView === "douyin") {
-          heatHtml = ent.source_mask.douyin ? `
-            <div class="tt-row"><span>抖音综合热度</span><b>${fmtCompact(dyHot[idx])} (${fmtSigned(dyZ[idx], 2, "σ")})</b></div>
-            <div class="tt-row"><span>抖音搜索热度</span><span>${fmtCompact(dySearch[idx])}</span></div>
-          ` : `<div class="tt-row"><span>抖音指数</span><span>未收录</span></div>`;
-        } else if (state.heatView === "em") {
-          const pctTxt = emPct[idx] != null ? `Top ${(emPct[idx] * 100).toFixed(2)}%` : "—";
-          heatHtml = ent.source_mask.em ? `
-            <div class="tt-row"><span>东财人气排名</span><b>${emRank[idx] != null ? "#" + emRank[idx] : "—"} (${pctTxt})</b></div>
-            <div class="tt-row"><span>东财异常 σ</span><span>${fmtSigned(emZ[idx], 2, "σ")}</span></div>
-          ` : `<div class="tt-row"><span>东财人气</span><span>板块词无个股排名</span></div>`;
         } else {
-          heatHtml = `
-            <div class="tt-row"><span>综合热度</span><b>${fmt(scoreArr[idx], 1)} (${fmtSigned(hArr[idx], 2, "σ")})</b></div>
-            <div class="tt-row"><span>小红书 / 抖音 / 东财</span><span>${fmtSigned(xhsZ[idx], 1, "σ")} / ${ent.source_mask.douyin ? fmtSigned(dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(emZ[idx], 1, "σ") : "无"}</span></div>
-          `;
-        }
-
-        let mktHtml = "";
-        if (effectiveMktMode === "kline") {
-          if (qfqCloseArr[idx] != null) {
-            mktHtml = `
-              <div class="tt-row"><span>开 / 收 (${ccy})</span><b>${fmt(openArr[idx], 2)} / ${fmt(qfqCloseArr[idx], 2)}</b></div>
-              <div class="tt-row"><span>高 / 低</span><span>${fmt(highArr[idx], 2)} / ${fmt(lowArr[idx], 2)}</span></div>
-              <div class="tt-row"><span>日涨跌幅</span><b style="color:${pctDayArr[idx] > 0 ? "#fca5a5" : pctDayArr[idx] < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(pctDayArr[idx], 2)}</b></div>
-              ${state.showMa && (ma5Arr[idx] != null || ma20Arr[idx] != null) ? `<div class="tt-row"><span>MA5 / MA20</span><span>${fmt(ma5Arr[idx], 2)} / ${fmt(ma20Arr[idx], 2)}</span></div>` : ""}
+          const noteTxt = p0.notes[idx];
+          const covPct = p0.cov[idx] != null ? Math.round(p0.cov[idx] * 100) + "%" : "—";
+          let heatHtml = "";
+          if (state.heatView === "xhs") {
+            heatHtml = `
+              <div class="tt-row"><span>小红书 searchScore</span><b>${fmtCompact(p0.xhsSearch[idx])} (${fmtSigned(p0.xhsZ[idx], 2, "σ")})</b></div>
+              <div class="tt-row"><span>独立用户 userNum</span><span>${fmtCompact(p0.xhsUser[idx])}</span></div>
+              <div class="tt-row"><span>笔记互动 engageNum</span><span>${fmtCompact(p0.xhsEngage[idx])}</span></div>
             `;
+          } else if (state.heatView === "douyin") {
+            heatHtml = ent.source_mask.douyin ? `
+              <div class="tt-row"><span>抖音综合热度</span><b>${fmtCompact(p0.dyHot[idx])} (${fmtSigned(p0.dyZ[idx], 2, "σ")})</b></div>
+              <div class="tt-row"><span>抖音搜索热度</span><span>${fmtCompact(p0.dySearch[idx])}</span></div>
+            ` : `<div class="tt-row"><span>抖音指数</span><span>未收录</span></div>`;
+          } else if (state.heatView === "em") {
+            const pctTxt = p0.emPct[idx] != null ? `Top ${(p0.emPct[idx] * 100).toFixed(2)}%` : "—";
+            heatHtml = ent.source_mask.em ? `
+              <div class="tt-row"><span>东财人气排名</span><b>${p0.emRank[idx] != null ? "#" + p0.emRank[idx] : "—"} (${pctTxt})</b></div>
+              <div class="tt-row"><span>东财异常 σ</span><span>${fmtSigned(p0.emZ[idx], 2, "σ")}</span></div>
+            ` : `<div class="tt-row"><span>东财人气</span><span>板块词无个股排名</span></div>`;
           } else {
-            mktHtml = `<div class="tt-row"><span>行情</span><span>休市日（无 K 线）</span></div>`;
+            heatHtml = `
+              <div class="tt-row"><span>综合热度</span><b>${fmt(p0.score[idx], 1)} (${fmtSigned(p0.h[idx], 2, "σ")})</b></div>
+              <div class="tt-row"><span>小红书 / 抖音 / 东财</span><span>${fmtSigned(p0.xhsZ[idx], 1, "σ")} / ${ent.source_mask.douyin ? fmtSigned(p0.dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(p0.emZ[idx], 1, "σ") : "无"}</span></div>
+            `;
           }
-        } else {
-          mktHtml = activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("");
+
+          let mktHtml = "";
+          if (effectiveMktMode === "kline") {
+            if (qfqCloseArr[idx] != null) {
+              mktHtml = `
+                <div class="tt-row"><span>开 / 收 (${ccy})</span><b>${fmt(openArr[idx], 2)} / ${fmt(qfqCloseArr[idx], 2)}</b></div>
+                <div class="tt-row"><span>高 / 低</span><span>${fmt(highArr[idx], 2)} / ${fmt(lowArr[idx], 2)}</span></div>
+                <div class="tt-row"><span>日涨跌幅</span><b style="color:${pctDayArr[idx] > 0 ? "#fca5a5" : pctDayArr[idx] < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(pctDayArr[idx], 2)}</b></div>
+                ${state.showMa && (ma5Arr[idx] != null || ma20Arr[idx] != null) ? `<div class="tt-row"><span>MA5 / MA20</span><span>${fmt(ma5Arr[idx], 2)} / ${fmt(ma20Arr[idx], 2)}</span></div>` : ""}
+              `;
+            } else {
+              mktHtml = `<div class="tt-row"><span>行情</span><span>休市日（无 K 线）</span></div>`;
+            }
+          } else {
+            mktHtml = activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("");
+          }
+
+          tip.innerHTML = `
+            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
+            ${heatHtml}
+            <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
+            ${mktHtml}
+            ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)} — ${esc(ev.summary)}</div>` : ""}
+            ${noteTxt ? `<div class="tt-note">🔥 抖音峰值：${esc(noteTxt)}</div>` : ""}
+          `;
         }
 
-        tip.innerHTML = `
-          <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
-          ${heatHtml}
-          <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
-          ${mktHtml}
-          ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)} — ${esc(ev.summary)}</div>` : ""}
-          ${noteTxt ? `<div class="tt-note">🔥 抖音峰值：${esc(noteTxt)}</div>` : ""}
-        `;
         tip.style.display = "block";
         const wr = wrap.getBoundingClientRect();
         let left = (clientX - wr.left) + 14;
@@ -1843,21 +2174,26 @@
       },
     };
 
-    // Render synchronized bottom Navigator / Brush
     renderNavigator(ent, allDates, s0, s1);
 
-    // Peaks strip inside current window (click to focus window around peak!)
-    const winPeaks = (ent.peaks || []).filter(p => dates.includes(p.date));
+    // Peaks strip inside current window (supports single or multi selected entities)
     const pStrip = document.getElementById("peaksStrip");
-    if (!winPeaks.length) {
+    const winPeaks = [];
+    for (const s of entSlices) {
+      for (const pk of (s.ent.peaks || [])) {
+        if (dates.includes(pk.date)) winPeaks.push({ ...pk, name: s.ent.name, color: s.color });
+      }
+    }
+    winPeaks.sort((a, b) => b.h_sigma - a.h_sigma);
+    const shownPeaks = winPeaks.slice(0, isMulti ? 6 : 8);
+    if (!shownPeaks.length) {
       pStrip.innerHTML = '<span class="small faint">当前窗口内无 ≥ +1.6σ 局部热度峰值</span>';
     } else {
-      pStrip.innerHTML = winPeaks.map((pk, idx) => `
-        <div class="peak-chip num" data-date="${pk.date}" title="点击聚焦该峰值前后 30 天">
-          <b>峰值 #${idx + 1} · ${pk.date}</b>
+      pStrip.innerHTML = shownPeaks.map((pk, idx) => `
+        <div class="peak-chip num" data-date="${pk.date}" title="点击聚焦该峰值前后 40 天">
+          <b>${isMulti ? `<span class="ent-dot" style="background:${pk.color};vertical-align:middle;margin-right:4px;"></span>${esc(pk.name)} · ` : `峰值 #${idx + 1} · `}${pk.date}</b>
           <span class="badge b-hot">${fmtSigned(pk.h_sigma, 2, "σ")}</span>
           ${pk.rs_same_sector != null ? ` · 当日超额 <b class="${chgCls(pk.rs_same_sector)}">${fmtSigned(pk.rs_same_sector * 100, 1)}</b>` : ""}
-          ${pk.rs_post5d_sector != null ? ` · 事后5日 <span class="${chgCls(pk.rs_post5d_sector)}">${fmtSigned(pk.rs_post5d_sector * 100, 1)}</span><span class="faint">(描述性)</span>` : ""}
           ${pk.note ? `<div class="small muted" style="margin-top:2px;white-space:normal;">${esc(pk.note)}</div>` : ""}
         </div>
       `).join("");
@@ -2074,7 +2410,7 @@
 
     const renderRow = ({ e, m }) => {
       const l = e.latest;
-      const sel = state.selectedId === e.entity_id;
+      const sel = state.selectedIds.includes(e.entity_id);
       const ccy = e.currency === "HKD" ? "HK$" : "¥";
       const isFull = e.coverage >= 0.99;
       const poolLbl = e.em_pool_type === "hk_us" ? "港美" : "A股";
@@ -2243,9 +2579,37 @@
   }
 
   function selectEntity(eid, scroll) {
-    state.selectedId = eid;
+    state.selectedIds = [eid];
     renderAll();
     if (scroll) document.getElementById("chartTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function toggleEntity(eid) {
+    const idx = state.selectedIds.indexOf(eid);
+    if (idx >= 0) {
+      if (state.selectedIds.length === 1) return; // keep at least 1 selected
+      state.selectedIds.splice(idx, 1);
+    } else {
+      state.selectedIds.push(eid);
+    }
+    renderAll();
+  }
+
+  function applyPreset(key) {
+    const map = getPresetMap();
+    const list = map[key];
+    if (!list || !list.length) return;
+    if (key === "single") {
+      const firstStock = state.selectedIds.find(id => {
+        const e = state.data.entities.find(x => x.entity_id === id);
+        return e && e.entity_type === "stock";
+      }) || state.selectedIds[0] || "001201.SZ";
+      state.selectedIds = [firstStock];
+      state.mktMode = "kline";
+    } else {
+      state.selectedIds = [...list];
+    }
+    renderAll();
   }
 
   function renderAll() {
@@ -2262,6 +2626,11 @@
   function bindEvents() {
     document.getElementById("refreshQtBtn").addEventListener("click", () => refreshRealtimeQuotes(true));
 
+    // Quick multi-entity comparison presets (1..9 unlimited!)
+    document.querySelectorAll(".preset-btn").forEach(btn => {
+      btn.addEventListener("click", () => applyPreset(btn.dataset.preset));
+    });
+
     // Platform heat view switcher (first-class tabs)
     document.querySelectorAll("#heatViewTabs .seg-btn").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -2274,18 +2643,17 @@
     document.querySelectorAll("#mktModeTabs .seg-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         state.mktMode = btn.dataset.mmode;
-        if (state.mktMode === "kline" && state.compareId) {
-          state.compareId = "";
-          document.getElementById("cmpSelect").value = "";
+        if (state.mktMode === "kline" && state.selectedIds.length >= 2) {
+          const firstStock = state.selectedIds.find(id => {
+            const e = state.data.entities.find(x => x.entity_id === id);
+            return e && e.entity_type === "stock";
+          }) || state.selectedIds[0];
+          state.selectedIds = [firstStock];
+          renderAll();
+          return;
         }
         renderDualChart();
       });
-    });
-
-    // Compare-stock overlay selector (auto-switches from K-line to % with toast)
-    document.getElementById("cmpSelect").addEventListener("change", e => {
-      state.compareId = e.target.value;
-      renderDualChart();
     });
 
     // Quick window preset pills synced with Navigator brush
@@ -2308,6 +2676,7 @@
     document.getElementById("chkHs300").addEventListener("change", e => { state.showHs300 = e.target.checked; renderDualChart(); });
     document.getElementById("chkXhsSub").addEventListener("change", e => { state.showXhsSub = e.target.checked; renderDualChart(); });
     document.getElementById("chkDySub").addEventListener("change", e => { state.showDySub = e.target.checked; renderDualChart(); });
+    document.getElementById("chkLogHeat").addEventListener("change", e => { state.logScaleHeat = e.target.checked; renderDualChart(); });
 
     bindChartInteractions();
 
@@ -2362,7 +2731,10 @@
 
       const params = new URLSearchParams(window.location.search);
       const qId = params.get("id");
-      if (qId && state.data.entities.some(e => e.entity_id === qId)) state.selectedId = qId;
+      if (qId) {
+        const ids = qId.split(",").map(s => s.trim()).filter(id => state.data.entities.some(e => e.entity_id === id));
+        if (ids.length) state.selectedIds = ids;
+      }
 
       renderAll();
       // Immediately fetch live/latest Tencent quotes once, then poll every 10m during trading hours
