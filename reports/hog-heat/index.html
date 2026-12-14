@@ -336,19 +336,116 @@
     color: var(--fg);
   }
 
-  /* 第 2 屏：双轨主图 */
+  /* 第 2 屏：双轨主图 + 平台视角切换 + 底部 Navigator */
   .chart-card {
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 15px 16px;
   }
-  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 8px; }
+  .seg-bar {
+    display: inline-flex;
+    align-items: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .seg-btn {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.14s;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--fg); background: var(--card-hi); }
+  .seg-btn.on {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  }
+  .seg-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .seg-btn.on .seg-dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
+  .cmp-select {
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .range-badge {
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 8px;
+    white-space: nowrap;
+  }
+  .mode-toast {
+    display: none;
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-radius: 7px;
+    padding: 5px 10px;
+    margin-bottom: 8px;
+  }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 4px 0 6px; align-items: center; }
   .legend-item { display: inline-flex; align-items: center; gap: 5px; }
   .sw { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
   .sw.box { width: 9px; height: 9px; border-radius: 2px; }
-  .chart-wrap { position: relative; width: 100%; }
-  .chart-wrap svg { display: block; width: 100%; height: auto; user-select: none; }
+  .chart-wrap { position: relative; width: 100%; touch-action: pan-y; }
+  .chart-wrap svg { display: block; width: 100%; height: auto; user-select: none; -webkit-user-select: none; }
+  .nav-wrap {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--hair);
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  .nav-wrap svg { display: block; width: 100%; height: auto; }
+  .nav-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--faint);
+    margin-bottom: 3px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .empty-src-bar {
+    display: none;
+    margin: 4px 0 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px dashed var(--warn);
+    background: var(--warn-soft);
+    color: var(--fg);
+    font-size: 12.5px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
   .tooltip {
     position: absolute;
     pointer-events: none;
@@ -360,8 +457,8 @@
     font-size: 12px;
     line-height: 1.55;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-    min-width: 220px;
-    max-width: 310px;
+    min-width: 225px;
+    max-width: 320px;
     display: none;
   }
   .tt-head { font-weight: 700; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.14); display: flex; justify-content: space-between; gap: 8px; }
@@ -474,6 +571,8 @@
     .pulse-grid { grid-template-columns: 1fr; }
     .hero-body { grid-template-columns: 1fr; }
     .out-grid { grid-template-columns: 1fr; }
+    .seg-bar { max-width: 100%; }
+    .seg-btn { font-size: 11.5px; padding: 4px 8px; }
   }
 </style>
 </head>
@@ -512,36 +611,66 @@
   <!-- ==================== 第 2 屏：双轨交互主图 + 7 企分级全景表 ==================== -->
   <h2>
     <span id="chartTitle">热度 × 行情双轨对照</span>
-    <span class="small muted" style="font-weight:400;">上轨综合热度（去周末基线 · 方差校正）· 下轨共同基日累计涨跌幅（无双轴缩放失真）</span>
+    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
   </h2>
 
   <div class="chart-card">
     <div class="bar">
       <div class="row" id="entityChips"></div>
+      <div class="row">
+        <label class="small muted" for="cmpSelect">对比叠加:</label>
+        <select class="cmp-select" id="cmpSelect" aria-label="叠加对比标的">
+          <option value="">无（单股模式）</option>
+        </select>
+      </div>
     </div>
-    <div class="bar">
+
+    <div class="bar" style="gap:8px;">
+      <div class="seg-bar" id="heatViewTabs" role="tablist" aria-label="热度数据源视角">
+        <button class="seg-btn on" data-hview="composite" type="button">综合热度 (4:4:2)</button>
+        <button class="seg-btn" data-hview="xhs" type="button"><span class="seg-dot" style="background:var(--c-xhs)"></span>小红书</button>
+        <button class="seg-btn" data-hview="douyin" type="button"><span class="seg-dot" style="background:var(--c-dy)"></span>抖音</button>
+        <button class="seg-btn" data-hview="em" type="button"><span class="seg-dot" style="background:var(--c-em)"></span>东财人气</button>
+        <button class="seg-btn" data-hview="split3" type="button">三源同屏拆解</button>
+      </div>
+      <div class="seg-bar" id="mktModeTabs" role="tablist" aria-label="行情展示模式">
+        <button class="seg-btn on" data-mmode="kline" type="button">K 线图</button>
+        <button class="seg-btn" data-mmode="pct" type="button">相对涨跌幅</button>
+        <button class="seg-btn" data-mmode="excess" type="button">相对超额</button>
+      </div>
+    </div>
+
+    <div class="bar" style="margin-bottom:6px;">
       <div class="row" id="winPills">
         <button class="pill" data-days="30" type="button">1M</button>
         <button class="pill on" data-days="90" type="button">3M</button>
         <button class="pill" data-days="180" type="button">6M</button>
         <button class="pill" data-days="365" type="button">1Y</button>
-        <span class="small faint" style="margin-left:4px;">自定义:</span>
-        <input type="date" id="customStart" aria-label="开始日期">
-        <span class="small faint">~</span>
-        <input type="date" id="customEnd" aria-label="结束日期">
+        <button class="pill" data-days="9999" type="button">全部</button>
+        <span class="range-badge mono" id="rangeBadge">—</span>
       </div>
-      <div class="row">
-        <label class="toggle-lbl"><input type="checkbox" id="chkStock" checked> 个股</label>
-        <label class="toggle-lbl"><input type="checkbox" id="chkSector" checked> 养殖ETF</label>
-        <label class="toggle-lbl"><input type="checkbox" id="chkHs300" checked> 沪深300</label>
-        <label class="toggle-lbl"><input type="checkbox" id="chkSources"> 拆看单源 σ</label>
-        <label class="toggle-lbl"><input type="checkbox" id="chkExcess"> 相对超额模式</label>
+      <div class="row" id="ctxToggles">
+        <label class="toggle-lbl" id="lblMa"><input type="checkbox" id="chkMa" checked> MA5 / MA20</label>
+        <label class="toggle-lbl" id="lblSector" style="display:none;"><input type="checkbox" id="chkSector" checked> 养殖ETF</label>
+        <label class="toggle-lbl" id="lblHs300" style="display:none;"><input type="checkbox" id="chkHs300" checked> 沪深300</label>
+        <label class="toggle-lbl" id="lblXhsSub" style="display:none;"><input type="checkbox" id="chkXhsSub" checked> 叠加用户/互动</label>
+        <label class="toggle-lbl" id="lblDySub" style="display:none;"><input type="checkbox" id="chkDySub" checked> 叠加搜索热度</label>
       </div>
     </div>
+
+    <div class="mode-toast" id="modeToast"></div>
+    <div class="empty-src-bar" id="emptySrcBar"></div>
     <div class="legend" id="chartLegend"></div>
     <div class="chart-wrap" id="dualChartWrap">
       <div id="dualChartSvg"></div>
       <div class="tooltip" id="dualTooltip"></div>
+    </div>
+    <div class="nav-wrap" id="navChartWrap">
+      <div class="nav-head">
+        <span>时间轴缩放滑块（拖动左右把手截区间 · 拖动中间平移 · 双击重置全部）</span>
+        <span class="mono" id="navHint">滚轮以光标为中心缩放 · 按住主图左右拖拽平移</span>
+      </div>
+      <div id="navChartSvg"></div>
     </div>
     <div class="peaks-strip" id="peaksStrip"></div>
   </div>
@@ -652,6 +781,7 @@
   "use strict";
 
   const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+  const MIN_SPAN = 14;
   const state = {
     manifest: null,
     data: null,
@@ -659,14 +789,18 @@
     hkdCny: 0.8531,
     rtLabel: "静态基线",
     selectedId: "001201.SZ",
-    days: 90,
-    customStart: "",
-    customEnd: "",
-    showStock: true,
+    compareId: "",
+    heatView: "composite", // composite | xhs | douyin | em | split3
+    mktMode: "kline",      // kline | pct | excess
+    presetDays: 90,
+    viewStart: null,
+    viewEnd: null,
+    showMa: true,
     showSector: true,
     showHs300: true,
-    showSources: false,
-    excessMode: false,
+    showXhsSub: true,
+    showDySub: true,
+    modeToast: "",
     tier2Open: true,
     sortKey: null,
     sortDir: -1,
@@ -680,6 +814,9 @@
       pe: 10.0,
     },
   };
+  let chartGeo = null;
+  let navGeo = null;
+  let rafId = 0;
 
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
   const fmt = (v, d = 2) => (v == null || !Number.isFinite(v)) ? "—" : Number(v).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -971,7 +1108,65 @@
     });
   }
 
-  /* ===================== 第 2 屏：双轨共享日期轴主图 ===================== */
+  /* ===================== 第 2 屏：同花顺级交互双轨主图 + 平台独立视角 + Navigator 滑块 ===================== */
+  function fmtCompact(v) {
+    if (v == null || !Number.isFinite(v)) return "—";
+    const av = Math.abs(v);
+    if (av >= 1e8) return (v / 1e8).toFixed(2) + "亿";
+    if (av >= 1e4) return (v / 1e4).toFixed(1) + "万";
+    if (av >= 1000) return Math.round(v).toLocaleString("zh-CN");
+    return Number(v).toFixed(av >= 100 ? 0 : 1);
+  }
+
+  function computeTradingMA(closeArr, period) {
+    const out = new Array(closeArr.length).fill(null);
+    const buf = [];
+    for (let i = 0; i < closeArr.length; i++) {
+      const v = closeArr[i];
+      if (v != null && Number.isFinite(v)) {
+        buf.push(v);
+        if (buf.length > period) buf.shift();
+        if (buf.length === period) out[i] = buf.reduce((a, b) => a + b, 0) / period;
+      }
+    }
+    return out;
+  }
+
+  function ensureViewRange(totalN) {
+    if (state.viewStart == null || state.viewEnd == null || state.viewEnd >= totalN) {
+      const span = state.presetDays >= totalN ? totalN : Math.max(MIN_SPAN, Math.min(totalN, state.presetDays));
+      state.viewEnd = totalN - 1;
+      state.viewStart = Math.max(0, totalN - span);
+    }
+    state.viewStart = Math.max(0, Math.min(totalN - MIN_SPAN, Math.round(state.viewStart)));
+    state.viewEnd = Math.max(state.viewStart + MIN_SPAN - 1, Math.min(totalN - 1, Math.round(state.viewEnd)));
+    return [state.viewStart, state.viewEnd + 1];
+  }
+
+  function setViewRange(s0, e0, totalN, clearPreset = true) {
+    let span = Math.max(MIN_SPAN, Math.min(totalN, Math.round(e0 - s0 + 1)));
+    let ns = Math.round(s0);
+    if (ns < 0) ns = 0;
+    if (ns + span > totalN) ns = Math.max(0, totalN - span);
+    const ne = Math.min(totalN - 1, ns + span - 1);
+    if (ns === state.viewStart && ne === state.viewEnd) return;
+    state.viewStart = ns;
+    state.viewEnd = ne;
+    if (clearPreset) {
+      state.presetDays = 0;
+      document.querySelectorAll("#winPills .pill").forEach(b => b.classList.remove("on"));
+    }
+    scheduleChartRedraw();
+  }
+
+  function scheduleChartRedraw() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      renderDualChart();
+    });
+  }
+
   function renderEntityChips() {
     const wrap = document.getElementById("entityChips");
     wrap.innerHTML = state.data.entities.map(e => {
@@ -982,19 +1177,96 @@
     wrap.querySelectorAll(".pill").forEach(btn => {
       btn.addEventListener("click", () => selectEntity(btn.dataset.eid, false));
     });
+
+    // Populate compare-stock selector (exclude currently selected stock)
+    const sel = document.getElementById("cmpSelect");
+    const stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.entity_id !== state.selectedId);
+    if (state.compareId === state.selectedId) state.compareId = "";
+    sel.innerHTML = `<option value="">无（单股模式）</option>` + stocks.map(s => `<option value="${esc(s.entity_id)}" ${state.compareId === s.entity_id ? "selected" : ""}>+ 对比 ${esc(s.name)}</option>`).join("");
   }
 
-  function getSliceRange(dates) {
-    const n = dates.length;
-    if (state.customStart && state.customEnd) {
-      let i0 = dates.findIndex(d => d >= state.customStart);
-      if (i0 < 0) i0 = 0;
-      let i1 = n - 1;
-      for (let i = n - 1; i >= 0; i--) { if (dates[i] <= state.customEnd) { i1 = i; break; } }
-      if (i1 > i0 + 3) return [i0, i1 + 1];
+  function syncToolbarUi(ent, effectiveMktMode) {
+    document.querySelectorAll("#heatViewTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.hview === state.heatView));
+    document.querySelectorAll("#mktModeTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.mmode === effectiveMktMode));
+    document.getElementById("lblMa").style.display = effectiveMktMode === "kline" ? "" : "none";
+    document.getElementById("lblSector").style.display = effectiveMktMode === "pct" ? "" : "none";
+    document.getElementById("lblHs300").style.display = effectiveMktMode === "pct" ? "" : "none";
+    document.getElementById("lblXhsSub").style.display = state.heatView === "xhs" ? "" : "none";
+    document.getElementById("lblDySub").style.display = (state.heatView === "douyin" && ent.source_mask.douyin) ? "" : "none";
+
+    const toastEl = document.getElementById("modeToast");
+    if (state.modeToast) {
+      toastEl.style.display = "block";
+      toastEl.textContent = state.modeToast;
+    } else {
+      toastEl.style.display = "none";
     }
-    const i0 = Math.max(0, n - state.days);
-    return [i0, n];
+  }
+
+  function renderNavigator(ent, allDates, s0, s1) {
+    const totalN = allDates.length;
+    const W = 1060, H = 56, padL = 56, padR = 24, topY = 6, botY = 40;
+    const plotW = W - padL - padR;
+    const xOf = i => padL + (i / Math.max(totalN - 1, 1)) * plotW;
+
+    // Preview series: stock qfq_close (or sector ETF for sector_kw) + subtle heat baseline
+    const refPx = ent.entity_type === "stock"
+      ? (ent.series.qfq_close || ent.series.close)
+      : state.data.benchmarks.hog_sector.adj_close;
+    const validPx = refPx.filter(v => v != null && Number.isFinite(v));
+    const pLo = validPx.length ? Math.min(...validPx) : 0;
+    const pHi = validPx.length ? Math.max(...validPx) : 1;
+    const yPx = v => botY - ((v - pLo) / (pHi - pLo || 1)) * (botY - topY - 4);
+
+    let dLine = "", dArea = "", firstX = null, lastX = null;
+    for (let i = 0; i < totalN; i++) {
+      const v = refPx[i];
+      if (v == null) continue;
+      const x = xOf(i), y = yPx(v);
+      if (firstX == null) { firstX = x; dLine = `M${x.toFixed(1)},${y.toFixed(1)}`; dArea = `M${x.toFixed(1)},${botY}L${x.toFixed(1)},${y.toFixed(1)}`; }
+      else { dLine += `L${x.toFixed(1)},${y.toFixed(1)}`; dArea += `L${x.toFixed(1)},${y.toFixed(1)}`; }
+      lastX = x;
+    }
+    if (lastX != null) dArea += `L${lastX.toFixed(1)},${botY}Z`;
+
+    // Month ticks along bottom
+    let mTicks = "";
+    let prevYm = "";
+    for (let i = 0; i < totalN; i++) {
+      const ym = allDates[i].slice(0, 7);
+      if (ym !== prevYm && (i === 0 || allDates[i].slice(8, 10) <= "03")) {
+        prevYm = ym;
+        const x = xOf(i);
+        mTicks += `<text x="${x.toFixed(1)}" y="${H - 3}" text-anchor="middle" font-size="9.5" fill="var(--faint)">${ym.slice(2)}</text>`;
+      }
+    }
+
+    const bx0 = xOf(s0);
+    const bx1 = xOf(s1 - 1);
+    const bw = Math.max(8, bx1 - bx0);
+
+    document.getElementById("navChartSvg").innerHTML = `
+      <svg id="navSvg" viewBox="0 0 ${W} ${H}">
+        <rect x="${padL}" y="${topY}" width="${plotW}" height="${botY - topY}" rx="4" fill="var(--card)" stroke="var(--border)" stroke-width="1"/>
+        ${dArea ? `<path d="${dArea}" fill="var(--accent)" opacity="0.12"/>` : ""}
+        ${dLine ? `<path d="${dLine}" fill="none" stroke="var(--accent)" stroke-width="1.2" opacity="0.65"/>` : ""}
+        <rect x="${padL}" y="${topY}" width="${Math.max(0, bx0 - padL).toFixed(1)}" height="${botY - topY}" fill="var(--fg)" opacity="0.11" pointer-events="none"/>
+        <rect x="${bx1.toFixed(1)}" y="${topY}" width="${Math.max(0, (W - padR) - bx1).toFixed(1)}" height="${botY - topY}" fill="var(--fg)" opacity="0.11" pointer-events="none"/>
+        <rect id="navBody" x="${bx0.toFixed(1)}" y="${topY}" width="${bw.toFixed(1)}" height="${botY - topY}" fill="var(--accent)" fill-opacity="0.16" stroke="var(--accent)" stroke-width="1.4" style="cursor:grab;"/>
+        <g id="navHandleL" style="cursor:ew-resize;">
+          <rect x="${(bx0 - 6).toFixed(1)}" y="${topY}" width="12" height="${botY - topY}" rx="3" fill="var(--accent)"/>
+          <line x1="${(bx0 - 1.5).toFixed(1)}" y1="${topY + 9}" x2="${(bx0 - 1.5).toFixed(1)}" y2="${botY - 9}" stroke="#fff" stroke-width="1.3"/>
+          <line x1="${(bx0 + 1.5).toFixed(1)}" y1="${topY + 9}" x2="${(bx0 + 1.5).toFixed(1)}" y2="${botY - 9}" stroke="#fff" stroke-width="1.3"/>
+        </g>
+        <g id="navHandleR" style="cursor:ew-resize;">
+          <rect x="${(bx1 - 6).toFixed(1)}" y="${topY}" width="12" height="${botY - topY}" rx="3" fill="var(--accent)"/>
+          <line x1="${(bx1 - 1.5).toFixed(1)}" y1="${topY + 9}" x2="${(bx1 - 1.5).toFixed(1)}" y2="${botY - 9}" stroke="#fff" stroke-width="1.3"/>
+          <line x1="${(bx1 + 1.5).toFixed(1)}" y1="${topY + 9}" x2="${(bx1 + 1.5).toFixed(1)}" y2="${botY - 9}" stroke="#fff" stroke-width="1.3"/>
+        </g>
+        ${mTicks}
+      </svg>
+    `;
+    navGeo = { W, H, padL, padR, plotW, totalN };
   }
 
   function renderDualChart() {
@@ -1002,103 +1274,168 @@
     if (!ent) return;
     state.selectedId = ent.entity_id;
 
+    // Resolve effective market mode (K-line only for single stock; auto-fallback to % for sector keyword or multi-stock compare)
+    const cmpEnt = state.compareId ? state.data.entities.find(e => e.entity_id === state.compareId) : null;
+    let effectiveMktMode = state.mktMode;
+    let autoToast = "";
+    if (effectiveMktMode === "kline") {
+      if (ent.entity_type !== "stock") {
+        effectiveMktMode = "pct";
+        autoToast = "板块热词无个股 K 线，已自动切换为「相对涨跌幅」展示养殖ETF与沪深300。";
+      } else if (cmpEnt) {
+        effectiveMktMode = "pct";
+        autoToast = `已叠加对比「${cmpEnt.name}」，多股同屏比较已自动切换至「相对涨跌幅」同基日视图。`;
+      }
+    }
+    state.modeToast = autoToast;
+    syncToolbarUi(ent, effectiveMktMode);
+
     document.getElementById("chartTitle").innerHTML = `${esc(ent.name)} <span class="mono small muted">${esc(ent.entity_id)}</span> <span class="badge ${ent.coverage >= 0.99 ? "b-full" : "b-part"}">${esc(ent.coverage_badge)}</span>`;
 
     const allDates = ent.series.dates;
-    const [s0, s1] = getSliceRange(allDates);
+    const totalN = allDates.length;
+    const [s0, s1] = ensureViewRange(totalN);
     const dates = allDates.slice(s0, s1);
     const n = dates.length;
     const isTd = state.data.benchmarks.is_trading_day.slice(s0, s1);
+    document.getElementById("rangeBadge").textContent = `${dates[0]} ~ ${dates[n - 1]} · ${n}天`;
 
+    // Slice upper-track arrays
     const hArr = ent.series.h.slice(s0, s1);
     const scoreArr = ent.series.score.slice(s0, s1);
     const covArr = ent.series.coverage.slice(s0, s1);
     const xhsZ = ent.series.xhs_z.slice(s0, s1);
     const dyZ = ent.series.dy_z.slice(s0, s1);
     const emZ = ent.series.em_z.slice(s0, s1);
-    const notesArr = ent.series.peak_note.slice(s0, s1);
+    const xhsSearch = (ent.series.xhs_search || []).slice(s0, s1);
+    const xhsUser = (ent.series.xhs_user || []).slice(s0, s1);
+    const xhsEngage = (ent.series.xhs_engage || []).slice(s0, s1);
+    const dyHot = (ent.series.dy_idx || []).slice(s0, s1);
+    const dySearch = (ent.series.dy_search || []).slice(s0, s1);
+    const emRank = (ent.series.em_rank || []).slice(s0, s1);
+    const emPct = (ent.series.em_pct || []).slice(s0, s1);
+    const notesArr = (ent.series.peak_note || []).slice(s0, s1);
+
+    // Slice market arrays
+    const openArr = (ent.series.open || []).slice(s0, s1);
+    const highArr = (ent.series.high || []).slice(s0, s1);
+    const lowArr = (ent.series.low || []).slice(s0, s1);
+    const qfqCloseAll = ent.series.qfq_close || ent.series.close || [];
+    const qfqCloseArr = qfqCloseAll.slice(s0, s1);
+    const pctDayArr = (ent.series.pct_chg || []).slice(s0, s1);
+    const ma5Arr = computeTradingMA(qfqCloseAll, 5).slice(s0, s1);
+    const ma20Arr = computeTradingMA(qfqCloseAll, 20).slice(s0, s1);
 
     const stAdj = ent.series.adj_close.slice(s0, s1);
+    const cmpAdj = cmpEnt ? cmpEnt.series.adj_close.slice(s0, s1) : null;
     const secAdj = state.data.benchmarks.hog_sector.adj_close.slice(s0, s1);
     const hsAdj = state.data.benchmarks.hs300.adj_close.slice(s0, s1);
 
-    // Fixed common base day t0 (first trading day where all 3 price lines are valid, invariant to toggles!)
+    // Fixed common base day t0 for % / excess modes
     let t0 = -1;
     for (let i = 0; i < n; i++) {
-      if (stAdj[i] != null && secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
+      const okSt = ent.entity_type !== "stock" || stAdj[i] != null;
+      const okCmp = !cmpAdj || cmpAdj[i] != null;
+      if (okSt && okCmp && secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
     }
     if (t0 < 0) t0 = stAdj.findIndex(v => v != null);
+    if (t0 < 0) t0 = secAdj.findIndex(v => v != null);
 
     const toCumPct = (arr) => {
-      if (t0 < 0 || arr[t0] == null) return arr.map(() => null);
+      if (!arr || t0 < 0 || arr[t0] == null) return (arr || []).map(() => null);
       const base = arr[t0];
       return arr.map((v, i) => (i < t0 || v == null) ? null : (v / base - 1) * 100);
     };
     const stCum = toCumPct(stAdj);
+    const cmpCum = cmpAdj ? toCumPct(cmpAdj) : null;
     const secCum = toCumPct(secAdj);
     const hsCum = toCumPct(hsAdj);
-
-    // Excess mode: RS vs sector & RS vs HS300
     const rsVsSec = stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || secAdj[i] == null || stAdj[t0] == null || secAdj[t0] == null) ? null : ((v / stAdj[t0]) / (secAdj[i] / secAdj[t0]) - 1) * 100);
     const rsVsHs = stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || hsAdj[i] == null || stAdj[t0] == null || hsAdj[t0] == null) ? null : ((v / stAdj[t0]) / (hsAdj[i] / hsAdj[t0]) - 1) * 100);
 
-    // Legend
-    document.getElementById("chartLegend").innerHTML = `
-      <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>飙升(≥2σ)</span>
-      <span class="legend-item"><span class="sw box" style="background:var(--warn)"></span>升温(≥1σ)</span>
-      <span class="legend-item"><span class="sw box" style="background:var(--cool)"></span>降温(≤-1σ)</span>
-      ${state.showSources ? `
-        <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>小红书 σ</span>
-        ${ent.source_mask.douyin ? '<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>抖音 σ</span>' : ""}
-        ${ent.source_mask.em ? '<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>东财 σ</span>' : ""}
-      ` : ""}
-      ${state.excessMode ? `
-        <span class="legend-item"><span class="sw" style="background:var(--c-stock)"></span>相对养殖ETF超额(%)</span>
-        <span class="legend-item"><span class="sw" style="background:var(--c-hs300)"></span>相对沪深300超额(%)</span>
-      ` : `
-        ${state.showStock ? `<span class="legend-item"><span class="sw" style="background:var(--c-stock)"></span>${esc(ent.name)}(%)</span>` : ""}
-        ${state.showSector ? '<span class="legend-item"><span class="sw" style="background:var(--c-sector)"></span>养殖ETF(%)</span>' : ""}
-        ${state.showHs300 ? '<span class="legend-item"><span class="sw" style="background:var(--c-hs300)"></span>沪深300(%)</span>' : ""}
-      `}
-      <span class="legend-item faint">基日: ${t0 >= 0 ? dates[t0] : "—"}</span>
-    `;
+    // Empty-source / data-horizon banner
+    const emptyBar = document.getElementById("emptySrcBar");
+    let topEmptyMsg = "";
+    if (state.heatView === "douyin" && !ent.source_mask.douyin) {
+      topEmptyMsg = `「${ent.name}」暂未收录于抖音指数（已收录：牧原股份、神农集团、华统股份、生猪、猪价）`;
+      emptyBar.style.display = "flex";
+      emptyBar.innerHTML = `
+        <span>ℹ️ ${esc(topEmptyMsg)}，上轨留空避免误导。</span>
+        <div class="row">
+          <button class="pill" type="button" data-jump-eid="002714.SZ">查看牧原抖音</button>
+          <button class="pill" type="button" data-jump-eid="605296.SH">查看神农抖音</button>
+          <button class="pill" type="button" data-jump-hview="composite">切回综合热度 (4:4:2)</button>
+        </div>
+      `;
+    } else if (state.heatView === "em" && !ent.source_mask.em) {
+      topEmptyMsg = `板块词「${ent.name}」无个股东财人气排名`;
+      emptyBar.style.display = "flex";
+      emptyBar.innerHTML = `
+        <span>ℹ️ ${esc(topEmptyMsg)}，可查看小红书或抖音原生趋势。</span>
+        <div class="row">
+          <button class="pill" type="button" data-jump-hview="xhs">看小红书</button>
+          <button class="pill" type="button" data-jump-hview="douyin">看抖音</button>
+        </div>
+      `;
+    } else if (state.heatView === "xhs") {
+      const firstXhsIdx = (ent.series.xhs_search || []).findIndex(v => v != null);
+      if (firstXhsIdx > s0) {
+        emptyBar.style.display = "flex";
+        emptyBar.innerHTML = `
+          <span>ℹ️ 小红书已沉淀近 ${totalN - firstXhsIdx} 天真实序列（${allDates[firstXhsIdx]} 起），更早日期暂为空白。</span>
+          <button class="pill" type="button" data-snap-start="${firstXhsIdx}">贴合小红书有数区间</button>
+        `;
+      } else {
+        emptyBar.style.display = "none";
+      }
+    } else if (state.heatView === "em" && ent.em_pool_type === "hk_us") {
+      const firstEmIdx = (ent.series.em_rank || []).findIndex(v => v != null);
+      emptyBar.style.display = "flex";
+      emptyBar.innerHTML = `
+        <span>🇭🇰 德康农牧采用<b>东财港美股合并人气池</b>（容量 ${ent.latest.em_pool_size || 2814} 只，近 120 天序列），纵轴越靠上代表排名越靠前。</span>
+        ${firstEmIdx > s0 ? `<button class="pill" type="button" data-snap-start="${firstEmIdx}">贴合 120D 港股排名区间</button>` : ""}
+      `;
+    } else {
+      emptyBar.style.display = "none";
+    }
+    emptyBar.querySelectorAll("[data-jump-eid]").forEach(b => b.addEventListener("click", () => selectEntity(b.dataset.jumpEid, false)));
+    emptyBar.querySelectorAll("[data-jump-hview]").forEach(b => b.addEventListener("click", () => { state.heatView = b.dataset.jumpHview; renderDualChart(); }));
+    emptyBar.querySelectorAll("[data-snap-start]").forEach(b => b.addEventListener("click", () => setViewRange(Number(b.dataset.snapStart), totalN - 1, totalN, true)));
 
-    // Dual-track SVG geometry (strictly separate Y tracks sharing identical X axis)
-    const W = 1060, H = 430;
-    const padL = 56, padR = 24;
+    // Geometry
+    const W = 1060, H = 446;
+    const padL = 62, padR = 26;
     const plotW = W - padL - padR;
-    const topT = 18, topH = 162, gap = 28, botT = topT + topH + gap, botH = 192;
+    const topT = 18, topH = 170, gap = 28, botT = topT + topH + gap, botH = 198;
     const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
 
-    // Top track: H in [-3, +3.5]
-    const allH = [
-      ...hArr,
-      ...(state.showSources ? [...xhsZ, ...dyZ, ...emZ] : []),
-    ].filter(v => v != null && Number.isFinite(v));
-    const hLo = Math.min(-2.2, ...(allH.length ? allH : [-2])) - 0.3;
-    const hHi = Math.max(2.6, ...(allH.length ? allH : [2.5])) + 0.4;
-    const yTop = v => topT + topH - ((v - hLo) / (hHi - hLo || 1)) * topH;
-    const yZeroH = yTop(0);
+    const buildPath = (arr, yFn, breakOnNull = false) => {
+      let d = "", open = false;
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null || !Number.isFinite(arr[i])) { if (breakOnNull) open = false; continue; }
+        d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yFn(arr[i]).toFixed(1)}`;
+        open = true;
+      }
+      return d;
+    };
+    const buildArea = (arr, yFn, baseY) => {
+      let out = "", seg = [];
+      const flush = () => {
+        if (seg.length < 2) { seg = []; return; }
+        out += `M${seg[0][0].toFixed(1)},${baseY.toFixed(1)}`;
+        for (const [x, y] of seg) out += `L${x.toFixed(1)},${y.toFixed(1)}`;
+        out += `L${seg[seg.length - 1][0].toFixed(1)},${baseY.toFixed(1)}Z`;
+        seg = [];
+      };
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null || !Number.isFinite(arr[i])) { flush(); continue; }
+        seg.push([xOf(i), yFn(arr[i])]);
+      }
+      flush();
+      return out;
+    };
 
-    // Bottom track: cumulative return %
-    const activeLines = state.excessMode
-      ? [
-          { arr: rsVsSec, color: "var(--c-stock)", label: "相对板块超额", width: 2.2 },
-          { arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300超额", width: 1.8 },
-        ]
-      : [
-          ...(state.showStock ? [{ arr: stCum, color: "var(--c-stock)", label: ent.name, width: 2.3 }] : []),
-          ...(state.showSector ? [{ arr: secCum, color: "var(--c-sector)", label: "养殖ETF", width: 1.8 }] : []),
-          ...(state.showHs300 ? [{ arr: hsCum, color: "var(--c-hs300)", label: "沪深300", width: 1.6 }] : []),
-        ];
-    const allR = activeLines.flatMap(l => l.arr).filter(v => v != null && Number.isFinite(v));
-    let rLo = allR.length ? Math.min(0, ...allR) : -5;
-    let rHi = allR.length ? Math.max(0, ...allR) : 5;
-    const rPad = (rHi - rLo) * 0.12 || 2;
-    rLo -= rPad; rHi += rPad;
-    const yBot = v => botT + botH - ((v - rLo) / (rHi - rLo || 1)) * botH;
-
-    // Weekend bands across both tracks
+    // Weekend shading across both tracks
     const step = plotW / Math.max(n - 1, 1);
     let wkBands = "";
     for (let i = 0; i < n; i++) {
@@ -1110,71 +1447,266 @@
       }
     }
 
-    // Grids
-    let grids = "";
-    for (const tv of [-2, 0, 1.5, 3].filter(v => v >= hLo && v <= hHi)) {
-      const y = yTop(tv);
-      grids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? "var(--border)" : "var(--hair)"}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 1.5 ? 'stroke-dasharray="3 3"' : ""}/>`;
-      grids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
-    }
-    for (let k = 0; k <= 4; k++) {
-      const rv = rLo + (rHi - rLo) * (k / 4);
-      const y = yBot(rv);
-      grids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
-      grids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${rv > 0 ? "+" : ""}${rv.toFixed(0)}%</text>`;
-    }
-    if (rLo < 0 && rHi > 0) {
-      const y0 = yBot(0);
-      grids += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3"/>`;
-    }
+    // ==================== UPPER TRACK (5 platform views) ====================
+    let topGrids = "", topMarks = "", topTitle = "", topLegend = "";
+    let yTopForCross = () => null;
+    let topDotColor = "var(--accent)";
 
-    // Track section titles inside SVG
-    grids += `<text x="${padL + 4}" y="${topT + 11}" font-size="11" font-weight="600" fill="var(--muted)">上轨 · 综合异常热度 H (σ)</text>`;
-    grids += `<text x="${padL + 4}" y="${botT + 11}" font-size="11" font-weight="600" fill="var(--muted)">下轨 · ${state.excessMode ? "相对超额收益 RS (%)" : "区间累计涨跌幅 (%)"}</text>`;
+    if (state.heatView === "composite" || state.heatView === "split3") {
+      const allH = state.heatView === "composite"
+        ? hArr.filter(v => v != null && Number.isFinite(v))
+        : [...xhsZ, ...dyZ, ...emZ].filter(v => v != null && Number.isFinite(v));
+      const hLo = Math.min(-2.2, ...(allH.length ? allH : [-2])) - 0.3;
+      const hHi = Math.max(2.6, ...(allH.length ? allH : [2.5])) + 0.4;
+      const yTop = v => topT + topH - ((v - hLo) / (hHi - hLo || 1)) * topH;
+      const yZeroH = yTop(0);
 
-    // Top track H bars
-    const bw = Math.max(1.8, Math.min(9, plotW / Math.max(n, 1) * 0.68));
-    let hBars = "";
-    for (let i = 0; i < n; i++) {
-      const hv = hArr[i];
-      if (hv == null) continue;
-      const x = xOf(i) - bw / 2;
-      const y1 = yTop(hv);
-      const y = Math.min(y1, yZeroH);
-      const bh = Math.max(1.2, Math.abs(y1 - yZeroH));
-      const lowCov = covArr[i] != null && covArr[i] < 0.5;
-      hBars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${lowCov ? 0.35 : 0.78}"/>`;
-    }
-
-    // Optional single-source sigma lines
-    const buildPath = (arr, yFn, breakOnNull = false) => {
-      let d = "", open = false;
-      for (let i = 0; i < n; i++) {
-        if (arr[i] == null) { if (breakOnNull) open = false; continue; }
-        d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yFn(arr[i]).toFixed(1)}`;
-        open = true;
+      for (const tv of [-2, 0, 1.5, 3].filter(v => v >= hLo && v <= hHi)) {
+        const y = yTop(tv);
+        topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tv === 0 ? "var(--border)" : "var(--hair)"}" stroke-width="${tv === 0 ? 1.2 : 1}" ${tv === 1.5 ? 'stroke-dasharray="3 3"' : ""}/>`;
+        topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
       }
-      return d;
-    };
-    let srcPaths = "";
-    if (state.showSources) {
-      srcPaths += `<path d="${buildPath(xhsZ, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="1.4" opacity="0.9"/>`;
-      if (ent.source_mask.douyin) srcPaths += `<path d="${buildPath(dyZ, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="1.4" opacity="0.9"/>`;
-      if (ent.source_mask.em) srcPaths += `<path d="${buildPath(emZ, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="1.4" opacity="0.9"/>`;
+
+      if (state.heatView === "composite") {
+        topTitle = "上轨 · 综合异常热度 H (4:4:2 · σ)";
+        topLegend = `
+          <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>飙升(≥2σ)</span>
+          <span class="legend-item"><span class="sw box" style="background:var(--warn)"></span>升温(≥1σ)</span>
+          <span class="legend-item"><span class="sw box" style="background:var(--cool)"></span>降温(≤-1σ)</span>
+        `;
+        const bw = Math.max(1.8, Math.min(10, plotW / Math.max(n, 1) * 0.68));
+        for (let i = 0; i < n; i++) {
+          const hv = hArr[i];
+          if (hv == null) continue;
+          const x = xOf(i) - bw / 2;
+          const y1 = yTop(hv);
+          const y = Math.min(y1, yZeroH);
+          const bh = Math.max(1.2, Math.abs(y1 - yZeroH));
+          const lowCov = covArr[i] != null && covArr[i] < 0.5;
+          topMarks += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${lowCov ? 0.35 : 0.8}"/>`;
+        }
+        for (const pk of (ent.peaks || []).filter(p => dates.includes(p.date))) {
+          const idx = dates.indexOf(pk.date);
+          if (idx < 0 || hArr[idx] == null) continue;
+          const cx = xOf(idx), cy = yTop(hArr[idx]);
+          topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--up)" stroke="var(--bg)" stroke-width="1.5"/>`;
+          topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">${pk.date.slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
+        }
+        yTopForCross = idx => hArr[idx] != null ? yTop(hArr[idx]) : null;
+      } else {
+        topTitle = "上轨 · 三源同屏标准化拆解 (σ · 看哪家平台最先起热)";
+        topLegend = `
+          <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>小红书 σ</span>
+          ${ent.source_mask.douyin ? '<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>抖音 σ</span>' : '<span class="legend-item faint">抖音(未收录)</span>'}
+          ${ent.source_mask.em ? '<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>东财人气 σ</span>' : '<span class="legend-item faint">东财(无排名)</span>'}
+        `;
+        topMarks += `<path d="${buildPath(xhsZ, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2" opacity="0.95"/>`;
+        if (ent.source_mask.douyin) topMarks += `<path d="${buildPath(dyZ, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2" opacity="0.95"/>`;
+        if (ent.source_mask.em) topMarks += `<path d="${buildPath(emZ, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2" opacity="0.95"/>`;
+        yTopForCross = idx => {
+          const v = xhsZ[idx] ?? dyZ[idx] ?? emZ[idx];
+          return v != null ? yTop(v) : null;
+        };
+      }
+    } else if (state.heatView === "xhs") {
+      topTitle = "上轨 · 小红书蒲公英原生热度（searchScore 主线）";
+      topDotColor = "var(--c-xhs)";
+      topLegend = `
+        <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>searchScore (主线)</span>
+        ${state.showXhsSub ? '<span class="legend-item"><span class="sw" style="background:var(--accent);opacity:0.7"></span>userNum (独立用户 · 相对缩放)</span><span class="legend-item"><span class="sw" style="background:var(--warn);opacity:0.75"></span>engageNum (互动量 · 相对缩放)</span>' : ""}
+      `;
+      const vals = xhsSearch.filter(v => v != null && Number.isFinite(v));
+      const vLo = 0;
+      const vHi = Math.max(10, ...(vals.length ? vals : [10])) * 1.15;
+      const yTop = v => topT + topH - ((v - vLo) / (vHi - vLo || 1)) * topH;
+      for (let k = 0; k <= 3; k++) {
+        const tv = vLo + (vHi - vLo) * (k / 3);
+        const y = yTop(tv);
+        topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+        topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
+      }
+      if (vals.length) {
+        topMarks += `<path d="${buildArea(xhsSearch, yTop, topT + topH)}" fill="var(--c-xhs)" opacity="0.14"/>`;
+        topMarks += `<path d="${buildPath(xhsSearch, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2.2"/>`;
+        if (state.showXhsSub) {
+          const uMax = Math.max(1, ...xhsUser.filter(v => v != null));
+          const eMax = Math.max(1, ...xhsEngage.filter(v => v != null));
+          const ySub = (v, mx) => topT + topH - (v / (mx * 1.18)) * topH;
+          topMarks += `<path d="${buildPath(xhsUser, v => ySub(v, uMax), true)}" fill="none" stroke="var(--accent)" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.78"/>`;
+          topMarks += `<path d="${buildPath(xhsEngage, v => ySub(v, eMax), true)}" fill="none" stroke="var(--warn)" stroke-width="1.3" stroke-dasharray="2 3" opacity="0.82"/>`;
+        }
+      } else {
+        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前时间区间暂无小红书数据，请向右拖动时间轴查看近 91 天</text>`;
+      }
+      yTopForCross = idx => xhsSearch[idx] != null ? yTop(xhsSearch[idx]) : null;
+    } else if (state.heatView === "douyin") {
+      topTitle = "上轨 · 抖音巨量算数原生指数（综合热度 + 搜索热度 + 峰值气泡）";
+      topDotColor = "var(--c-dy)";
+      topLegend = ent.source_mask.douyin
+        ? `<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>综合热度</span>${state.showDySub ? '<span class="legend-item"><span class="sw" style="background:var(--cool)"></span>搜索热度</span>' : ""}<span class="legend-item"><span class="sw box" style="background:var(--up)"></span>峰值事件气泡</span>`
+        : `<span class="legend-item faint">抖音指数未收录该标的</span>`;
+      if (!ent.source_mask.douyin) {
+        topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
+        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 - 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">${esc(ent.name)} 暂未收录于抖音指数</text>`;
+        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 16}" text-anchor="middle" font-size="11.5" fill="var(--faint)">可点击上方快捷按钮查看「牧原股份 / 神农集团 / 华统股份 / 生猪 / 猪价」抖音原值，或切回「综合热度」</text>`;
+      } else {
+        const vals = [...dyHot, ...(state.showDySub ? dySearch : [])].filter(v => v != null && Number.isFinite(v));
+        const vLo = 0;
+        const vHi = Math.max(100, ...(vals.length ? vals : [100])) * 1.15;
+        const yTop = v => topT + topH - ((v - vLo) / (vHi - vLo || 1)) * topH;
+        for (let k = 0; k <= 3; k++) {
+          const tv = vLo + (vHi - vLo) * (k / 3);
+          const y = yTop(tv);
+          topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+          topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${fmtCompact(tv)}</text>`;
+        }
+        topMarks += `<path d="${buildArea(dyHot, yTop, topT + topH)}" fill="var(--c-dy)" opacity="0.14"/>`;
+        topMarks += `<path d="${buildPath(dyHot, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2.2"/>`;
+        if (state.showDySub) {
+          topMarks += `<path d="${buildPath(dySearch, yTop, true)}" fill="none" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+        }
+        // Peak event bubbles from Douyin top_point_list
+        for (let i = 0; i < n; i++) {
+          if (notesArr[i] && dyHot[i] != null) {
+            const cx = xOf(i), cy = yTop(dyHot[i]);
+            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--up)" stroke="var(--bg)" stroke-width="1.6"/>`;
+            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">🔥 ${dates[i].slice(5)}</text>`;
+          }
+        }
+        yTopForCross = idx => dyHot[idx] != null ? yTop(dyHot[idx]) : null;
+      }
+    } else if (state.heatView === "em") {
+      const poolLbl = ent.em_pool_type === "hk_us" ? `港美股池 (${ent.latest.em_pool_size || 2814}只)` : `A股全市场池 (~${ent.latest.em_pool_size || 5600}只)`;
+      topTitle = `上轨 · 东方财富人气排名倒序走势（越靠上排名越靠前 · ${poolLbl}）`;
+      topDotColor = "var(--c-em)";
+      topLegend = ent.source_mask.em
+        ? `<span class="legend-item"><span class="sw" style="background:var(--c-em)"></span>人气排名倒序 (#1 在顶部)</span><span class="legend-item faint">悬浮查看精准名次与市场百分位</span>`
+        : `<span class="legend-item faint">板块词无个股人气排名</span>`;
+      if (!ent.source_mask.em) {
+        topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
+        topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2 + 4}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">板块热词「${esc(ent.name)}」无个股东财人气排名</text>`;
+      } else {
+        const vals = emRank.filter(v => v != null && v > 0);
+        if (!vals.length) {
+          topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">当前区间暂无东财人气排名数据，请向右拖动时间轴</text>`;
+        } else {
+          const rMin = Math.max(1, Math.min(...vals));
+          const rMax = Math.max(rMin + 5, Math.max(...vals));
+          const useLog = (rMax / rMin) >= 6;
+          const mapV = v => useLog ? Math.log10(Math.max(1, v)) : v;
+          const mMin = mapV(rMin), mMax = mapV(rMax);
+          const padM = (mMax - mMin) * 0.12 || 0.2;
+          const loM = Math.max(0, mMin - padM), hiM = mMax + padM;
+          // INVERTED: smaller rank -> smaller y (HIGHER on screen!)
+          const yTop = v => topT + ((mapV(v) - loM) / (hiM - loM || 1)) * topH;
+          for (let k = 0; k <= 3; k++) {
+            const mv = loM + (hiM - loM) * (k / 3);
+            const rk = Math.max(1, Math.round(useLog ? Math.pow(10, mv) : mv));
+            const y = topT + (k / 3) * topH;
+            topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+            topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">#${rk}</text>`;
+          }
+          topMarks += `<path d="${buildArea(emRank, yTop, topT + topH)}" fill="var(--c-em)" opacity="0.14"/>`;
+          topMarks += `<path d="${buildPath(emRank, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2.2"/>`;
+          // Annotate best rank in visible window
+          let bestIdx = -1, bestVal = Infinity;
+          for (let i = 0; i < n; i++) { if (emRank[i] != null && emRank[i] < bestVal) { bestVal = emRank[i]; bestIdx = i; } }
+          if (bestIdx >= 0) {
+            const cx = xOf(bestIdx), cy = yTop(bestVal);
+            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--c-em)" stroke="var(--bg)" stroke-width="1.5"/>`;
+            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--c-em)">区间最高 #${bestVal}</text>`;
+          }
+          yTopForCross = idx => emRank[idx] != null ? yTop(emRank[idx]) : null;
+        }
+      }
     }
 
-    // Bottom track return lines
-    const retPaths = activeLines.map(l => `<path d="${buildPath(l.arr, yBot, false)}" fill="none" stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"/>`).join("");
+    // ==================== LOWER TRACK (K-line / Cumulative % / Excess RS) ====================
+    let botGrids = "", botMarks = "", botTitle = "", botLegend = "";
+    let yBotForCross = () => null;
+    let botDotColor = "var(--c-stock)";
+    let activeLines = [];
 
-    // Peak markers inside current window
-    const winPeaks = (ent.peaks || []).filter(p => dates.includes(p.date));
-    let peakMarks = "";
-    for (const pk of winPeaks) {
-      const idx = dates.indexOf(pk.date);
-      if (idx < 0 || hArr[idx] == null) continue;
-      const cx = xOf(idx), cy = yTop(hArr[idx]);
-      peakMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--up)" stroke="var(--bg)" stroke-width="1.5"/>`;
-      peakMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 14, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">${pk.date.slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
+    if (effectiveMktMode === "kline") {
+      const ccy = ent.currency === "HKD" ? "HK$" : "¥";
+      botTitle = `下轨 · ${ent.name} 前复权 K 线图 (${ccy}) · 红涨绿跌`;
+      botLegend = `
+        <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>阳线(涨)</span>
+        <span class="legend-item"><span class="sw box" style="background:var(--down)"></span>阴线(跌)</span>
+        ${state.showMa ? '<span class="legend-item"><span class="sw" style="background:#f59e0b"></span>MA5</span><span class="legend-item"><span class="sw" style="background:#2563eb"></span>MA20</span>' : ""}
+      `;
+      const allPrices = [
+        ...highArr, ...lowArr,
+        ...(state.showMa ? [...ma5Arr, ...ma20Arr] : []),
+      ].filter(v => v != null && Number.isFinite(v));
+      let pLo = allPrices.length ? Math.min(...allPrices) : 10;
+      let pHi = allPrices.length ? Math.max(...allPrices) : 20;
+      const pPad = (pHi - pLo) * 0.1 || 1;
+      pLo = Math.max(0.01, pLo - pPad);
+      pHi = pHi + pPad;
+      const yBot = v => botT + botH - ((v - pLo) / (pHi - pLo || 1)) * botH;
+
+      for (let k = 0; k <= 4; k++) {
+        const pv = pLo + (pHi - pLo) * (k / 4);
+        const y = yBot(pv);
+        botGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+        botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${pv.toFixed(2)}</text>`;
+      }
+
+      // Draw crisp Chinese-convention OHLC candlesticks (red up, green down)
+      const cw = Math.max(2.2, Math.min(12, plotW / Math.max(n, 1) * 0.72));
+      for (let i = 0; i < n; i++) {
+        const o = openArr[i], h = highArr[i], l = lowArr[i], c = qfqCloseArr[i];
+        if (o == null || h == null || l == null || c == null) continue;
+        const x = xOf(i);
+        const isUp = c >= o;
+        const col = isUp ? "var(--up)" : "var(--down)";
+        const yh = yBot(h), yl = yBot(l), yo = yBot(o), yc = yBot(c);
+        const bodyY = Math.min(yo, yc);
+        const bodyH = Math.max(1.2, Math.abs(yc - yo));
+        botMarks += `<line x1="${x.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1.2"/>`;
+        botMarks += `<rect x="${(x - cw / 2).toFixed(1)}" y="${bodyY.toFixed(1)}" width="${cw.toFixed(1)}" height="${bodyH.toFixed(1)}" fill="${isUp ? "var(--bg)" : col}" stroke="${col}" stroke-width="1.25"/>`;
+      }
+      if (state.showMa) {
+        botMarks += `<path d="${buildPath(ma5Arr, yBot, false)}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9"/>`;
+        botMarks += `<path d="${buildPath(ma20Arr, yBot, false)}" fill="none" stroke="#2563eb" stroke-width="1.35" opacity="0.88"/>`;
+      }
+      yBotForCross = idx => qfqCloseArr[idx] != null ? yBot(qfqCloseArr[idx]) : null;
+      botDotColor = "var(--up)";
+    } else {
+      activeLines = effectiveMktMode === "excess"
+        ? [
+            { arr: rsVsSec, color: "var(--c-stock)", label: "相对养殖ETF超额", width: 2.2 },
+            { arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300超额", width: 1.8 },
+          ]
+        : [
+            ...(ent.entity_type === "stock" ? [{ arr: stCum, color: "var(--c-stock)", label: ent.name, width: 2.3 }] : []),
+            ...(cmpEnt && cmpCum ? [{ arr: cmpCum, color: "var(--purple)", label: cmpEnt.name, width: 2.0 }] : []),
+            ...(state.showSector ? [{ arr: secCum, color: "var(--c-sector)", label: "养殖ETF", width: 1.8 }] : []),
+            ...(state.showHs300 ? [{ arr: hsCum, color: "var(--c-hs300)", label: "沪深300", width: 1.6 }] : []),
+          ];
+      botTitle = `下轨 · ${effectiveMktMode === "excess" ? "相对超额收益 RS (%)" : "共同基日累计涨跌幅 (%)"}`;
+      botLegend = activeLines.map(l => `<span class="legend-item"><span class="sw" style="background:${l.color}"></span>${esc(l.label)}(%)</span>`).join("") + `<span class="legend-item faint">基日: ${t0 >= 0 ? dates[t0] : "—"}</span>`;
+
+      const allR = activeLines.flatMap(l => l.arr).filter(v => v != null && Number.isFinite(v));
+      let rLo = allR.length ? Math.min(0, ...allR) : -5;
+      let rHi = allR.length ? Math.max(0, ...allR) : 5;
+      const rPad = (rHi - rLo) * 0.12 || 2;
+      rLo -= rPad; rHi += rPad;
+      const yBot = v => botT + botH - ((v - rLo) / (rHi - rLo || 1)) * botH;
+
+      for (let k = 0; k <= 4; k++) {
+        const rv = rLo + (rHi - rLo) * (k / 4);
+        const y = yBot(rv);
+        botGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
+        botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${rv > 0 ? "+" : ""}${rv.toFixed(0)}%</text>`;
+      }
+      if (rLo < 0 && rHi > 0) {
+        const y0 = yBot(0);
+        botGrids += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+      }
+      botMarks = activeLines.map(l => `<path d="${buildPath(l.arr, yBot, false)}" fill="none" stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"/>`).join("");
+      yBotForCross = idx => (activeLines[0] && activeLines[0].arr[idx] != null) ? yBot(activeLines[0].arr[idx]) : null;
     }
 
     // Event vertical markers
@@ -1197,81 +1729,131 @@
       xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
     }
 
+    document.getElementById("chartLegend").innerHTML = `${topLegend}<span class="faint">|</span>${botLegend}`;
+
     document.getElementById("dualChartSvg").innerHTML = `
       <svg id="dualSvg" viewBox="0 0 ${W} ${H}">
         ${wkBands}
-        ${grids}
-        ${hBars}
-        ${srcPaths}
-        ${peakMarks}
+        ${topGrids}
+        ${botGrids}
+        <text x="${padL + 4}" y="${topT + 11}" font-size="11" font-weight="600" fill="var(--muted)">${esc(topTitle)}</text>
+        <text x="${padL + 4}" y="${botT + 11}" font-size="11" font-weight="600" fill="var(--muted)">${esc(botTitle)}</text>
+        ${topMarks}
         ${evMarks}
-        ${retPaths}
+        ${botMarks}
         ${xTicks}
         <line id="dualCross" x1="0" y1="${topT}" x2="0" y2="${botT + botH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
-        <circle id="crossDotTop" r="4" fill="var(--accent)" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
-        <circle id="crossDotBot" r="4" fill="var(--c-stock)" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
-        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${botT + botH - topT}" fill="transparent" style="cursor:crosshair;"/>
+        <circle id="crossDotTop" r="4.2" fill="${topDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
+        <circle id="crossDotBot" r="4.2" fill="${botDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
+        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${botT + botH - topT}" fill="transparent" style="cursor:grab;"/>
       </svg>
     `;
 
-    // Interactive crosshair + tooltip
-    const svg = document.getElementById("dualSvg");
-    const hit = document.getElementById("dualHit");
-    const cross = document.getElementById("dualCross");
-    const dotT = document.getElementById("crossDotTop");
-    const dotB = document.getElementById("crossDotBot");
-    const tip = document.getElementById("dualTooltip");
-    const wrap = document.getElementById("dualChartWrap");
+    // Save current chart geometry & tooltip builder for persistent 60fps wheel/drag/hover listeners
+    const ccy = ent.currency === "HKD" ? "HK$" : "¥";
+    chartGeo = {
+      W, H, padL, padR, plotW, topT, botT, botH, n, totalN, s0, s1, dates, xOf,
+      showAtIndex(idx, clientX) {
+        const cross = document.getElementById("dualCross");
+        const dotT = document.getElementById("crossDotTop");
+        const dotB = document.getElementById("crossDotBot");
+        const tip = document.getElementById("dualTooltip");
+        const wrap = document.getElementById("dualChartWrap");
+        if (!cross || !tip) return;
 
-    function showAtIndex(idx, clientX) {
-      const x = xOf(idx);
-      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
-      if (hArr[idx] != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yTop(hArr[idx])); dotT.setAttribute("visibility", "visible"); }
-      else dotT.setAttribute("visibility", "hidden");
-      const firstLine = activeLines[0];
-      if (firstLine && firstLine.arr[idx] != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yBot(firstLine.arr[idx])); dotB.setAttribute("visibility", "visible"); }
-      else dotB.setAttribute("visibility", "hidden");
+        const x = xOf(idx);
+        cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+        const yt = yTopForCross(idx);
+        if (yt != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yt); dotT.setAttribute("visibility", "visible"); }
+        else dotT.setAttribute("visibility", "hidden");
+        const yb = yBotForCross(idx);
+        if (yb != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yb); dotB.setAttribute("visibility", "visible"); }
+        else dotB.setAttribute("visibility", "hidden");
 
-      const d = dates[idx];
-      const ev = evMap.get(d);
-      const noteTxt = notesArr[idx];
-      const covPct = covArr[idx] != null ? Math.round(covArr[idx] * 100) + "%" : "—";
-      tip.innerHTML = `
-        <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
-        <div class="tt-row"><span>综合热度</span><b>${fmt(scoreArr[idx], 1)} (${fmtSigned(hArr[idx], 2, "σ")})</b></div>
-        <div class="tt-row"><span>小红书 / 抖音 / 东财</span><span>${fmtSigned(xhsZ[idx], 1, "σ")} / ${ent.source_mask.douyin ? fmtSigned(dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(emZ[idx], 1, "σ") : "无"}</span></div>
-        ${activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("")}
-        ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)} — ${esc(ev.summary)}</div>` : ""}
-        ${noteTxt ? `<div class="tt-note">🔥 抖音峰值：${esc(noteTxt)}</div>` : ""}
-      `;
-      tip.style.display = "block";
-      const wr = wrap.getBoundingClientRect();
-      let left = (clientX - wr.left) + 14;
-      if (left + tip.offsetWidth > wr.width - 8) left = (clientX - wr.left) - tip.offsetWidth - 14;
-      tip.style.left = Math.max(8, left) + "px";
-      tip.style.top = "14px";
-    }
+        const d = dates[idx];
+        const ev = evMap.get(d);
+        const noteTxt = notesArr[idx];
+        const covPct = covArr[idx] != null ? Math.round(covArr[idx] * 100) + "%" : "—";
 
-    hit.addEventListener("mousemove", e => {
-      const rect = svg.getBoundingClientRect();
-      const relX = (e.clientX - rect.left) / rect.width * W;
-      const idx = Math.max(0, Math.min(n - 1, Math.round((relX - padL) / plotW * (n - 1))));
-      showAtIndex(idx, e.clientX);
-    });
-    hit.addEventListener("mouseleave", () => {
-      cross.setAttribute("visibility", "hidden");
-      dotT.setAttribute("visibility", "hidden");
-      dotB.setAttribute("visibility", "hidden");
-      tip.style.display = "none";
-    });
+        let heatHtml = "";
+        if (state.heatView === "xhs") {
+          heatHtml = `
+            <div class="tt-row"><span>小红书 searchScore</span><b>${fmtCompact(xhsSearch[idx])} (${fmtSigned(xhsZ[idx], 2, "σ")})</b></div>
+            <div class="tt-row"><span>独立用户 userNum</span><span>${fmtCompact(xhsUser[idx])}</span></div>
+            <div class="tt-row"><span>笔记互动 engageNum</span><span>${fmtCompact(xhsEngage[idx])}</span></div>
+          `;
+        } else if (state.heatView === "douyin") {
+          heatHtml = ent.source_mask.douyin ? `
+            <div class="tt-row"><span>抖音综合热度</span><b>${fmtCompact(dyHot[idx])} (${fmtSigned(dyZ[idx], 2, "σ")})</b></div>
+            <div class="tt-row"><span>抖音搜索热度</span><span>${fmtCompact(dySearch[idx])}</span></div>
+          ` : `<div class="tt-row"><span>抖音指数</span><span>未收录</span></div>`;
+        } else if (state.heatView === "em") {
+          const pctTxt = emPct[idx] != null ? `Top ${(emPct[idx] * 100).toFixed(2)}%` : "—";
+          heatHtml = ent.source_mask.em ? `
+            <div class="tt-row"><span>东财人气排名</span><b>${emRank[idx] != null ? "#" + emRank[idx] : "—"} (${pctTxt})</b></div>
+            <div class="tt-row"><span>东财异常 σ</span><span>${fmtSigned(emZ[idx], 2, "σ")}</span></div>
+          ` : `<div class="tt-row"><span>东财人气</span><span>板块词无个股排名</span></div>`;
+        } else {
+          heatHtml = `
+            <div class="tt-row"><span>综合热度</span><b>${fmt(scoreArr[idx], 1)} (${fmtSigned(hArr[idx], 2, "σ")})</b></div>
+            <div class="tt-row"><span>小红书 / 抖音 / 东财</span><span>${fmtSigned(xhsZ[idx], 1, "σ")} / ${ent.source_mask.douyin ? fmtSigned(dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(emZ[idx], 1, "σ") : "无"}</span></div>
+          `;
+        }
 
-    // Peaks strip
+        let mktHtml = "";
+        if (effectiveMktMode === "kline") {
+          if (qfqCloseArr[idx] != null) {
+            mktHtml = `
+              <div class="tt-row"><span>开 / 收 (${ccy})</span><b>${fmt(openArr[idx], 2)} / ${fmt(qfqCloseArr[idx], 2)}</b></div>
+              <div class="tt-row"><span>高 / 低</span><span>${fmt(highArr[idx], 2)} / ${fmt(lowArr[idx], 2)}</span></div>
+              <div class="tt-row"><span>日涨跌幅</span><b style="color:${pctDayArr[idx] > 0 ? "#fca5a5" : pctDayArr[idx] < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(pctDayArr[idx], 2)}</b></div>
+              ${state.showMa && (ma5Arr[idx] != null || ma20Arr[idx] != null) ? `<div class="tt-row"><span>MA5 / MA20</span><span>${fmt(ma5Arr[idx], 2)} / ${fmt(ma20Arr[idx], 2)}</span></div>` : ""}
+            `;
+          } else {
+            mktHtml = `<div class="tt-row"><span>行情</span><span>休市日（无 K 线）</span></div>`;
+          }
+        } else {
+          mktHtml = activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("");
+        }
+
+        tip.innerHTML = `
+          <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
+          ${heatHtml}
+          <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
+          ${mktHtml}
+          ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)} — ${esc(ev.summary)}</div>` : ""}
+          ${noteTxt ? `<div class="tt-note">🔥 抖音峰值：${esc(noteTxt)}</div>` : ""}
+        `;
+        tip.style.display = "block";
+        const wr = wrap.getBoundingClientRect();
+        let left = (clientX - wr.left) + 14;
+        if (left + tip.offsetWidth > wr.width - 8) left = (clientX - wr.left) - tip.offsetWidth - 14;
+        tip.style.left = Math.max(8, left) + "px";
+        tip.style.top = "14px";
+      },
+      hideCross() {
+        const cross = document.getElementById("dualCross");
+        const dotT = document.getElementById("crossDotTop");
+        const dotB = document.getElementById("crossDotBot");
+        const tip = document.getElementById("dualTooltip");
+        if (cross) cross.setAttribute("visibility", "hidden");
+        if (dotT) dotT.setAttribute("visibility", "hidden");
+        if (dotB) dotB.setAttribute("visibility", "hidden");
+        if (tip) tip.style.display = "none";
+      },
+    };
+
+    // Render synchronized bottom Navigator / Brush
+    renderNavigator(ent, allDates, s0, s1);
+
+    // Peaks strip inside current window (click to focus window around peak!)
+    const winPeaks = (ent.peaks || []).filter(p => dates.includes(p.date));
     const pStrip = document.getElementById("peaksStrip");
     if (!winPeaks.length) {
       pStrip.innerHTML = '<span class="small faint">当前窗口内无 ≥ +1.6σ 局部热度峰值</span>';
     } else {
       pStrip.innerHTML = winPeaks.map((pk, idx) => `
-        <div class="peak-chip num" data-date="${pk.date}" title="点击查看说明">
+        <div class="peak-chip num" data-date="${pk.date}" title="点击聚焦该峰值前后 30 天">
           <b>峰值 #${idx + 1} · ${pk.date}</b>
           <span class="badge b-hot">${fmtSigned(pk.h_sigma, 2, "σ")}</span>
           ${pk.rs_same_sector != null ? ` · 当日超额 <b class="${chgCls(pk.rs_same_sector)}">${fmtSigned(pk.rs_same_sector * 100, 1)}</b>` : ""}
@@ -1279,7 +1861,188 @@
           ${pk.note ? `<div class="small muted" style="margin-top:2px;white-space:normal;">${esc(pk.note)}</div>` : ""}
         </div>
       `).join("");
+      pStrip.querySelectorAll(".peak-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+          const ci = allDates.indexOf(chip.dataset.date);
+          if (ci >= 0) setViewRange(ci - 20, ci + 20, totalN, true);
+        });
+      });
     }
+  }
+
+  function bindChartInteractions() {
+    const chartWrap = document.getElementById("dualChartWrap");
+    const navWrap = document.getElementById("navChartWrap");
+
+    // 1) Main chart: hover crosshair + mouse drag pan + wheel cursor-centered zoom + mobile touch pan/pinch
+    let panDrag = null;
+    chartWrap.addEventListener("pointerdown", e => {
+      if (!chartGeo || e.button !== 0) return;
+      const svg = document.getElementById("dualSvg");
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
+      if (relX < chartGeo.padL || relX > chartGeo.W - chartGeo.padR) return;
+      panDrag = {
+        startX: e.clientX,
+        origS0: state.viewStart,
+        origE0: state.viewEnd,
+        span: state.viewEnd - state.viewStart + 1,
+        pxPerDay: (rect.width * (chartGeo.plotW / chartGeo.W)) / Math.max(chartGeo.n - 1, 1),
+        moved: false,
+      };
+      chartWrap.setPointerCapture(e.pointerId);
+      const hit = document.getElementById("dualHit");
+      if (hit) hit.style.cursor = "grabbing";
+    });
+    chartWrap.addEventListener("pointermove", e => {
+      if (!chartGeo) return;
+      if (panDrag) {
+        const dx = e.clientX - panDrag.startX;
+        if (Math.abs(dx) > 3) panDrag.moved = true;
+        if (panDrag.moved) {
+          chartGeo.hideCross();
+          const shift = Math.round(-dx / Math.max(1.5, panDrag.pxPerDay));
+          const ns = Math.max(0, Math.min(chartGeo.totalN - panDrag.span, panDrag.origS0 + shift));
+          setViewRange(ns, ns + panDrag.span - 1, chartGeo.totalN, true);
+        }
+        return;
+      }
+      const svg = document.getElementById("dualSvg");
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
+      if (relX < chartGeo.padL || relX > chartGeo.W - chartGeo.padR) { chartGeo.hideCross(); return; }
+      const idx = Math.max(0, Math.min(chartGeo.n - 1, Math.round((relX - chartGeo.padL) / chartGeo.plotW * (chartGeo.n - 1))));
+      chartGeo.showAtIndex(idx, e.clientX);
+    });
+    const endPan = () => {
+      panDrag = null;
+      const hit = document.getElementById("dualHit");
+      if (hit) hit.style.cursor = "grab";
+    };
+    chartWrap.addEventListener("pointerup", endPan);
+    chartWrap.addEventListener("pointercancel", endPan);
+    chartWrap.addEventListener("pointerleave", () => { if (!panDrag && chartGeo) chartGeo.hideCross(); });
+
+    // Cursor-centered mouse wheel zoom (60fps)
+    chartWrap.addEventListener("wheel", e => {
+      if (!chartGeo) return;
+      const svg = document.getElementById("dualSvg");
+      if (!svg) return;
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
+      const anchor = Math.max(0, Math.min(1, (relX - chartGeo.padL) / chartGeo.plotW));
+      const curSpan = state.viewEnd - state.viewStart + 1;
+      const factor = e.deltaY < 0 ? 0.84 : 1.18;
+      let nextSpan = Math.round(curSpan * factor);
+      if (nextSpan === curSpan) nextSpan = e.deltaY < 0 ? curSpan - 2 : curSpan + 2;
+      nextSpan = Math.max(MIN_SPAN, Math.min(chartGeo.totalN, nextSpan));
+      const anchorIdx = state.viewStart + anchor * (curSpan - 1);
+      const ns = Math.round(anchorIdx - anchor * (nextSpan - 1));
+      setViewRange(ns, ns + nextSpan - 1, chartGeo.totalN, true);
+    }, { passive: false });
+
+    // Mobile 2-finger pinch zoom & 1-finger horizontal swipe
+    let touchState = null;
+    chartWrap.addEventListener("touchstart", e => {
+      if (!chartGeo) return;
+      if (e.touches.length === 2) {
+        const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        touchState = { mode: "pinch", dist, origS0: state.viewStart, origE0: state.viewEnd, span: state.viewEnd - state.viewStart + 1 };
+      } else if (e.touches.length === 1) {
+        const svg = document.getElementById("dualSvg");
+        const rect = svg ? svg.getBoundingClientRect() : { width: 360 };
+        touchState = {
+          mode: "pan",
+          startX: e.touches[0].clientX,
+          startY: e.touches[0].clientY,
+          origS0: state.viewStart,
+          span: state.viewEnd - state.viewStart + 1,
+          pxPerDay: (rect.width * (chartGeo.plotW / chartGeo.W)) / Math.max(chartGeo.n - 1, 1),
+          lockedHoriz: false,
+        };
+      }
+    }, { passive: true });
+    chartWrap.addEventListener("touchmove", e => {
+      if (!chartGeo || !touchState) return;
+      if (touchState.mode === "pinch" && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        const ratio = touchState.dist / Math.max(10, dist);
+        const nextSpan = Math.max(MIN_SPAN, Math.min(chartGeo.totalN, Math.round(touchState.span * ratio)));
+        const mid = (touchState.origS0 + touchState.origE0) / 2;
+        setViewRange(Math.round(mid - nextSpan / 2), Math.round(mid + nextSpan / 2), chartGeo.totalN, true);
+      } else if (touchState.mode === "pan" && e.touches.length === 1) {
+        const dx = e.touches[0].clientX - touchState.startX;
+        const dy = e.touches[0].clientY - touchState.startY;
+        if (!touchState.lockedHoriz && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) touchState.lockedHoriz = true;
+        if (touchState.lockedHoriz) {
+          e.preventDefault();
+          const shift = Math.round(-dx / Math.max(1.5, touchState.pxPerDay));
+          const ns = Math.max(0, Math.min(chartGeo.totalN - touchState.span, touchState.origS0 + shift));
+          setViewRange(ns, ns + touchState.span - 1, chartGeo.totalN, true);
+        }
+      }
+    }, { passive: false });
+    chartWrap.addEventListener("touchend", () => { touchState = null; }, { passive: true });
+
+    // 2) Bottom Navigator / Brush: left handle resize, right handle resize, center body pan, track click, dblclick reset
+    let navDrag = null;
+    const xToIdx = (clientX) => {
+      const svg = document.getElementById("navSvg");
+      if (!svg || !navGeo) return 0;
+      const rect = svg.getBoundingClientRect();
+      const relX = (clientX - rect.left) / rect.width * navGeo.W;
+      const frac = Math.max(0, Math.min(1, (relX - navGeo.padL) / navGeo.plotW));
+      return Math.round(frac * (navGeo.totalN - 1));
+    };
+    navWrap.addEventListener("pointerdown", e => {
+      if (!navGeo) return;
+      const target = e.target;
+      const hitL = target.closest && target.closest("#navHandleL");
+      const hitR = target.closest && target.closest("#navHandleR");
+      const hitBody = target.id === "navBody";
+      const startIdx = xToIdx(e.clientX);
+      if (hitL) {
+        navDrag = { mode: "left", origS0: state.viewStart, origE0: state.viewEnd };
+      } else if (hitR) {
+        navDrag = { mode: "right", origS0: state.viewStart, origE0: state.viewEnd };
+      } else if (hitBody) {
+        navDrag = { mode: "move", startIdx, origS0: state.viewStart, origE0: state.viewEnd, span: state.viewEnd - state.viewStart + 1 };
+      } else {
+        // Click outside brush: recenter window to clicked date
+        const span = state.viewEnd - state.viewStart + 1;
+        const ns = Math.max(0, Math.min(navGeo.totalN - span, Math.round(startIdx - span / 2)));
+        setViewRange(ns, ns + span - 1, navGeo.totalN, true);
+        navDrag = { mode: "move", startIdx, origS0: state.viewStart, origE0: state.viewEnd, span };
+      }
+      navWrap.setPointerCapture(e.pointerId);
+    });
+    navWrap.addEventListener("pointermove", e => {
+      if (!navDrag || !navGeo) return;
+      const idx = xToIdx(e.clientX);
+      if (navDrag.mode === "left") {
+        const ns = Math.max(0, Math.min(navDrag.origE0 - MIN_SPAN + 1, idx));
+        setViewRange(ns, navDrag.origE0, navGeo.totalN, true);
+      } else if (navDrag.mode === "right") {
+        const ne = Math.min(navGeo.totalN - 1, Math.max(navDrag.origS0 + MIN_SPAN - 1, idx));
+        setViewRange(navDrag.origS0, ne, navGeo.totalN, true);
+      } else if (navDrag.mode === "move") {
+        const delta = idx - navDrag.startIdx;
+        const ns = Math.max(0, Math.min(navGeo.totalN - navDrag.span, navDrag.origS0 + delta));
+        setViewRange(ns, ns + navDrag.span - 1, navGeo.totalN, true);
+      }
+    });
+    navWrap.addEventListener("pointerup", () => { navDrag = null; });
+    navWrap.addEventListener("pointercancel", () => { navDrag = null; });
+    navWrap.addEventListener("dblclick", () => {
+      if (!navGeo) return;
+      state.presetDays = 9999;
+      document.querySelectorAll("#winPills .pill").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === 9999));
+      setViewRange(0, navGeo.totalN - 1, navGeo.totalN, false);
+    });
   }
 
   /* ===================== 第 2 屏：7 企分级全景表 ===================== */
@@ -1498,33 +2261,55 @@
 
   function bindEvents() {
     document.getElementById("refreshQtBtn").addEventListener("click", () => refreshRealtimeQuotes(true));
+
+    // Platform heat view switcher (first-class tabs)
+    document.querySelectorAll("#heatViewTabs .seg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.heatView = btn.dataset.hview;
+        renderDualChart();
+      });
+    });
+
+    // Market track mode switcher (K-line / Cumulative % / Excess RS)
+    document.querySelectorAll("#mktModeTabs .seg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.mktMode = btn.dataset.mmode;
+        if (state.mktMode === "kline" && state.compareId) {
+          state.compareId = "";
+          document.getElementById("cmpSelect").value = "";
+        }
+        renderDualChart();
+      });
+    });
+
+    // Compare-stock overlay selector (auto-switches from K-line to % with toast)
+    document.getElementById("cmpSelect").addEventListener("change", e => {
+      state.compareId = e.target.value;
+      renderDualChart();
+    });
+
+    // Quick window preset pills synced with Navigator brush
     document.querySelectorAll("#winPills .pill").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("#winPills .pill").forEach(b => b.classList.remove("on"));
         btn.classList.add("on");
-        state.days = Number(btn.dataset.days);
-        state.customStart = ""; state.customEnd = "";
-        document.getElementById("customStart").value = "";
-        document.getElementById("customEnd").value = "";
-        renderDualChart();
+        const days = Number(btn.dataset.days);
+        state.presetDays = days;
+        if (chartGeo) {
+          const totalN = chartGeo.totalN;
+          const span = days >= totalN ? totalN : Math.max(MIN_SPAN, Math.min(totalN, days));
+          setViewRange(Math.max(0, totalN - span), totalN - 1, totalN, false);
+        }
       });
     });
-    const onDate = () => {
-      state.customStart = document.getElementById("customStart").value;
-      state.customEnd = document.getElementById("customEnd").value;
-      if (state.customStart && state.customEnd) {
-        document.querySelectorAll("#winPills .pill").forEach(b => b.classList.remove("on"));
-        renderDualChart();
-      }
-    };
-    document.getElementById("customStart").addEventListener("change", onDate);
-    document.getElementById("customEnd").addEventListener("change", onDate);
 
-    document.getElementById("chkStock").addEventListener("change", e => { state.showStock = e.target.checked; renderDualChart(); });
+    document.getElementById("chkMa").addEventListener("change", e => { state.showMa = e.target.checked; renderDualChart(); });
     document.getElementById("chkSector").addEventListener("change", e => { state.showSector = e.target.checked; renderDualChart(); });
     document.getElementById("chkHs300").addEventListener("change", e => { state.showHs300 = e.target.checked; renderDualChart(); });
-    document.getElementById("chkSources").addEventListener("change", e => { state.showSources = e.target.checked; renderDualChart(); });
-    document.getElementById("chkExcess").addEventListener("change", e => { state.excessMode = e.target.checked; renderDualChart(); });
+    document.getElementById("chkXhsSub").addEventListener("change", e => { state.showXhsSub = e.target.checked; renderDualChart(); });
+    document.getElementById("chkDySub").addEventListener("change", e => { state.showDySub = e.target.checked; renderDualChart(); });
+
+    bindChartInteractions();
 
     document.getElementById("toggleTier2Btn").addEventListener("click", e => {
       state.tier2Open = !state.tier2Open;

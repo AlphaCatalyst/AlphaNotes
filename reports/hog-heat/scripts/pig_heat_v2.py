@@ -1316,7 +1316,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
     def _load_mkt(sym: str) -> pd.DataFrame:
         rows = conn.execute(
-            "SELECT trade_date, close, adj_close, pct_chg, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
+            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
             (sym, start_d),
         ).fetchall()
         return pd.DataFrame([dict(r) for r in rows]) if rows else pd.DataFrame()
@@ -1382,17 +1382,59 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         ).fetchall()
         cmap = {r["obs_date"]: dict(r) for r in c_rows}
 
-        # Raw XHS search_score for detail reference
-        raw_xhs_rows = conn.execute(
-            "SELECT obs_date, value FROM fact_heat_daily WHERE entity_id=? AND source='xhs_pgy' AND metric='search_score' AND is_latest=1 AND obs_date>=?",
+        # Raw per-source native metrics for single-source views (XHS / Douyin / EM)
+        raw_metric_rows = conn.execute(
+            """
+            SELECT source, metric, obs_date, value FROM fact_heat_daily
+            WHERE entity_id=? AND is_latest=1 AND quality_flag='ok' AND obs_date>=?
+              AND (
+                (source='xhs_pgy' AND metric IN ('search_score', 'user_num', 'engage_num'))
+                OR (source='douyin_idx' AND metric='search_index')
+              )
+            """,
             (ent_id, start_d),
         ).fetchall()
-        xhs_raw_map = {r["obs_date"]: _to_float(r["value"]) for r in raw_xhs_rows}
+        xhs_raw_map: dict[str, float | None] = {}
+        xhs_user_map: dict[str, float | None] = {}
+        xhs_engage_map: dict[str, float | None] = {}
+        dy_search_map: dict[str, float | None] = {}
+        for rr in raw_metric_rows:
+            s_nm, m_nm, od, val = rr["source"], rr["metric"], rr["obs_date"], _to_float(rr["value"])
+            if s_nm == "xhs_pgy":
+                if m_nm == "search_score":
+                    xhs_raw_map[od] = val
+                elif m_nm == "user_num":
+                    xhs_user_map[od] = val
+                elif m_nm == "engage_num":
+                    xhs_engage_map[od] = val
+            elif s_nm == "douyin_idx" and m_nm == "search_index":
+                dy_search_map[od] = val
 
         mdf = _load_mkt(ent["symbol"]) if ent.get("symbol") else pd.DataFrame()
         m_close_map = dict(zip(mdf["trade_date"], mdf["close"])) if not mdf.empty else {}
         m_adj_map = dict(zip(mdf["trade_date"], mdf["adj_close"])) if not mdf.empty else {}
         m_pct_map = dict(zip(mdf["trade_date"], mdf["pct_chg"])) if not mdf.empty else {}
+        # Forward-adjusted (qfq) OHLC for smooth K-line matching latest trading price
+        m_qfq_open: dict[str, float | None] = {}
+        m_qfq_high: dict[str, float | None] = {}
+        m_qfq_low: dict[str, float | None] = {}
+        m_qfq_close: dict[str, float | None] = {}
+        if not mdf.empty:
+            valid_ratio_rows = mdf[(mdf["close"].notna()) & (mdf["close"] > 0) & (mdf["adj_close"].notna()) & (mdf["adj_close"] > 0)]
+            last_ratio = float(valid_ratio_rows.iloc[-1]["adj_close"] / valid_ratio_rows.iloc[-1]["close"]) if not valid_ratio_rows.empty else 1.0
+            for _, mr in mdf.iterrows():
+                td = str(mr["trade_date"])
+                c_val = _to_float(mr["close"])
+                a_val = _to_float(mr["adj_close"])
+                o_val = _to_float(mr["open"])
+                h_val = _to_float(mr["high"])
+                l_val = _to_float(mr["low"])
+                fac = ((a_val / c_val) / last_ratio) if (c_val and c_val > 0 and a_val and a_val > 0 and last_ratio > 0) else 1.0
+                if c_val is not None:
+                    m_qfq_close[td] = c_val * fac
+                    m_qfq_open[td] = (o_val * fac) if o_val is not None else c_val * fac
+                    m_qfq_high[td] = (h_val * fac) if h_val is not None else c_val * fac
+                    m_qfq_low[td] = (l_val * fac) if l_val is not None else c_val * fac
 
         s_score = [_r(cmap[d]["composite_score"], 1) if d in cmap else None for d in cal]
         s_h = [_r(cmap[d]["composite_h"], 2) if d in cmap else None for d in cal]
@@ -1401,11 +1443,20 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         s_dy_z = [_r(cmap[d]["dy_z"], 2) if d in cmap else None for d in cal]
         s_em_z = [_r(cmap[d]["em_z"], 2) if d in cmap else None for d in cal]
         s_xhs_idx = [_r(cmap[d]["xhs_idx"], 1) if d in cmap else None for d in cal]
+        s_xhs_search = [_r(xhs_raw_map.get(d), 0) for d in cal]
+        s_xhs_user = [_r(xhs_user_map.get(d), 0) for d in cal]
+        s_xhs_engage = [_r(xhs_engage_map.get(d), 0) for d in cal]
         s_dy_lvl = [_r(cmap[d]["dy_level"] - KAPPA, 0) if (d in cmap and cmap[d]["dy_level"] is not None) else None for d in cal]
+        s_dy_search = [_r(dy_search_map.get(d), 0) for d in cal]
         s_em_rank = [cmap[d]["em_rank"] if d in cmap else None for d in cal]
+        s_em_pct = [_r(cmap[d]["em_pct_rank"], 4) if d in cmap else None for d in cal]
         s_notes = [cmap[d]["peak_note"] if d in cmap else None for d in cal]
         s_adj = [_r(m_adj_map.get(d), 3) for d in cal]
         s_close = [_r(m_close_map.get(d), 3) for d in cal]
+        s_open = [_r(m_qfq_open.get(d), 2) for d in cal]
+        s_high = [_r(m_qfq_high.get(d), 2) for d in cal]
+        s_low = [_r(m_qfq_low.get(d), 2) for d in cal]
+        s_qfq_close = [_r(m_qfq_close.get(d), 2) for d in cal]
         s_pct = [_r(m_pct_map.get(d), 2) for d in cal]
 
         # Latest settled composite observation: prefer latest date with full expected coverage
@@ -1545,8 +1596,17 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "dy_z": s_dy_z,
                 "em_z": s_em_z,
                 "xhs_idx": s_xhs_idx,
+                "xhs_search": s_xhs_search,
+                "xhs_user": s_xhs_user,
+                "xhs_engage": s_xhs_engage,
                 "dy_idx": s_dy_lvl,
+                "dy_search": s_dy_search,
                 "em_rank": s_em_rank,
+                "em_pct": s_em_pct,
+                "open": s_open,
+                "high": s_high,
+                "low": s_low,
+                "qfq_close": s_qfq_close,
                 "close": s_close,
                 "adj_close": s_adj,
                 "pct_chg": s_pct,
