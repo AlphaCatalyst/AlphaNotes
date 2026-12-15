@@ -1,18 +1,18 @@
 {
   "schema_version": "2.0",
   "algo_version": "v2.0",
-  "published_at": "2026-12-15T09:17:34+08:00",
-  "published_display": "2026-12-15 09:17 CST",
+  "published_at": "2026-12-15T15:15:25+08:00",
+  "published_display": "2026-12-15 15:15 CST",
   "data_file": "heat-v2.json",
-  "sha256": "c095e35a9cbceb1b2ecdd71100462eb17619834b1f2d27660a965dffcf6a8512",
-  "short_hash": "c095e35a9cbc",
-  "bytes": 483705,
+  "sha256": "2707ac455acc00635c7479f2efbb6e44f4b4a6ede8903384ff07b8ea67c4d385",
+  "short_hash": "2707ac455acc",
+  "bytes": 486166,
   "watermarks": {
     "xhs_pgy": "2026-12-14",
     "douyin_idx": "2026-12-14",
     "em_rank": "2026-12-14",
-    "market_daily": "2026-12-14",
-    "market_intraday": "2026-12-14 15:10 CST"
+    "market_daily": "2026-12-15",
+    "market_intraday": "2026-12-15 15:10 CST"
   },
   "realtime_config": {
     "provider": "tencent_qt_cors",
