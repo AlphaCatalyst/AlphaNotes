@@ -1,0 +1,33 @@
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>猪价与市值 | 2027 情景试算</title>
+<style>body{max-width:930px;margin:4% auto;background:#f3f5f4;color:#183942;font:16px/1.65 system-ui;padding:14px}section{background:white;padding:20px;border-radius:15px;margin:15px 0;overflow:auto}small,p{color:#486571}h2{font-size:19px}label{display:inline-block;margin:7px 18px 7px 0}input{display:block;width:105px;padding:6px;font-size:16px;color:#165c88;border:1px solid #bcd5d7;border-radius:5px}table{width:100%;text-align:right;white-space:nowrap;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd}b{color:#107263}button{padding:8px;cursor:pointer}summary{cursor:pointer}</style>
+<small>生猪研究　/　2026.12.17　/　可修改蓝色数字</small><h1>东瑞与巨星，旺季猪价能支撑多少市值？</h1>
+<p>按 2026 年 12 月 16 日收盘价比较，均为条件测算。全国猪价与成本单位为元/公斤。股本单位为亿股，利润和市值为亿元。</p>
+<section><h2>01　供给变化与季度价格</h2><div id=supply></div><div id=pro></div><small>以 2026 年 9 月末 3602 万头为基准，10 月按钢联样本降 1.5%，11 月降 1.55%，12 月起使用输入值至 2027 年 4 月。按 10 个月滞后，Q3 对应 9—11 月，Q4 对应 12—2 月。基价取 2026 年农信周价简单平均，Q4 截至 12 月 14 日。价格＝基价 ×（母猪同比数量比 × 单头产肉同比数量比）的负弹性次方。下方单独输入估值用猪价。</small></section>
+<section><h2>02　旺季年化与全年盈利</h2><p>本节用肥猪销量。原推演与第 04 节单独试算。可将两家公司肥猪量统一为总销量的八成再比较。</p><button onclick="alignVolume()">按第 04 节总量的 80% 重算</button><div id=common></div><div id=co></div><div id=out></div><p>简化年化利润＝肥猪万头 × 公斤 ×（全国价＋综合溢价－完全成本）÷ 10000 × 归母折算率。假定全年均匀出栏，半年均价各占一半。归母折算率用于测试其他损益和归属差异，100% 为不作调整。转股情景仅调整股数，不回加利息。</p></section>
+<section><h2>03　历史峰值复算</h2><div id=his></div><small>历史部分沿用上方体重、PE 和折算率。其余参数固定为当年销量与旺季价格、成本。巨星使用农信下半年较高季均价和全年成本，东瑞用三季度公司价与 2022Q3 或 2024 全年成本。东瑞 2024 肥猪量按生猪销量的 63% 估计。实际峰值为 3—10 月最高收盘市值。历史输入含事后数据。</small></section>
+<section><h2>04　按预计总出栏比较每头企业价值</h2><p>本节按 2024 年各自峰值每头 EV 试算，可改成其他情景。固定基准市值与三季报净债务，假设未来股本不变。额外净债务仅在情景股权价值中扣除。</p><div id=evin></div><div id=evout></div><small>头均 EV 以元计，总出栏以万头计。重估股权价值＝总出栏 × 每头 EV ÷ 10000 − 净债务 − 少数股东权益。股权估值为负时不展示每股与涨幅。未模拟同步转股。</small></section><button onclick="location.reload()">恢复初始情景</button>
+<script>
+const $=i=>document.getElementById(i),num=i=>+$(i).value,F=x=>Number.isFinite(x)?x.toFixed(2):'—',row=a=>'<tr>'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>',tbl=a=>'<table>'+a.map(row).join('')+'</table>',edit=(i,t,v)=>'<label>'+t+'<input type=number step=any id="'+i+'" value="'+v+'"></label>';
+$('supply').innerHTML=edit('r','月去化率 %',1.55)+edit('g','单头产肉提升 %',2)+edit('e','价格弹性绝对值',5);
+$('common').innerHTML=edit('p','下半年均价',19)+edit('h','上半年均价',12)+edit('w','均重 kg',120)+edit('pe','估值倍数',10)+edit('f','归母折算率 %',100);
+const names=['巨星','东瑞'];$('co').innerHTML=names.map((v,i)=>'<h3>'+v+'</h3>'+edit('q'+i,'肥猪万头',[455,160][i])+edit('c'+i,'完全成本',[12,13][i])+edit('a'+i,'综合溢价',[0,1.5][i])+edit('s'+i,'股本',[5.22979624,2.57784001][i])).join('');
+$('evin').innerHTML=names.map((v,i)=>'<h3>'+v+'</h3>'+edit('t'+i,'总出栏万头',[450,200][i])+edit('ev'+i,'每头 EV 元',[5424.05182,8408.90158][i])+edit('d'+i,'额外净债务 亿元',0)).join('');
+function alignVolume(){for(const i of [0,1])$('q'+i).value=(.8*num('t'+i)).toFixed(2);update()}
+function valuation(){
+let cap=[87.29,51.89],ev=[122.34189,75.56416],out=[['公司','期初 EV 元/头','情景股权亿元','每股元','相对基准']],bad=[];
+for(let i of [0,1]){
+let t=num('t'+i),r=num('ev'+i),value=t*r/10000-ev[i]+cap[i]-num('d'+i);
+if(t<num('q'+i))bad.push(names[i]);
+if(t<=0||r<=0||num('s'+i)<=0){$('evout').innerHTML='请输入正的出栏量、每头 EV 和股本。';return}
+out.push([names[i],F(ev[i]*10000/t),F(value),value>0?F(value/num('s'+i)):'—',value>0?F(100*(value/cap[i]-1))+'%':'—'])}
+const match=(num('t1')*num('ev1')/10000-ev[1]-num('d1'))/cap[1];
+$('evout').innerHTML=tbl(out)+'<p>若现价每头 EV 相等，巨星总量为 '+F(ev[0]/ev[1]*num('t1'))+' 万头。若两者股权市值相对变化相等，巨星总量需 '+F((ev[0]+num('d0')+match*cap[0])*10000/num('ev0'))+' 万头。</p>'+(bad.length?'<p style="color:#983d1d">'+bad.join('、')+'的第 02 节肥猪量超过本节总量，两组情景无法同时实现。可点第 02 节按钮对齐。</p>':'')
+}
+function update(){valuation();
+let n=3602*.985*.9845,k=1-num('r')/100,pr=(x,y,b)=>F(b*(x/y*(1+num('g')/100))**(-num('e')));
+$('pro').innerHTML='<p>3 月末 '+F(n*k**4)+' 万头　4 月末 '+F(n*k**5)+' 万头</p><h3>三季度 '+pr((3602+3602*.985+n)/3,4010.3333,10.844615)+'　四季度 '+pr(n*(k+k*k+k**3)/3,3942,9.576)+' 元/公斤</h3>';
+let x=[['情景','年化/全年利润','市值','每股元','较12/16','巨星全转股后元']],m=num('w')*num('f')/1e6;
+for(let i of [0,1])for(let j of [0,1]){let a=num('q'+i)*m*((j?(num('h')+num('p'))/2:num('p'))+num('a'+i)-num('c'+i)),v=a>0?a*num('pe'):NaN,t=v/num('s'+i);x.push([names[i]+(j?'全年':'旺季年化'),F(a),F(v),'<b>'+F(t)+'</b>',Number.isFinite(t)?F(100*(t/[16.69,20.13][i]-1))+'%':'—',i?'—':F(v/(num('s0')+8.99726/24.84))])}
+$('out').innerHTML=tbl(x)+'<p>东瑞 80 元所需全国猪价为 '+F(80*num('s1')/(num('q1')*m*num('pe'))+num('c1')-num('a1'))+' 元/公斤。</p>';
+$('his').innerHTML=tbl([['公司','肥猪万头','售价','成本','模型市值','实际峰值','误差'],...[['巨星22',118.5,23.85923,16.6,180.422],['巨星24',268.38,19.390714,14.4,188.418],['东瑞22',37.21,28.99,18.4,101.913],['东瑞24',55.0872,20.75667,16.67,66.379]].map(([a,b,c,d,e])=>{let v=b*(c-d)*m*num('pe');return [a,F(b),F(c),F(d),F(v),F(e),F(100*(v/e-1))+'%']})])}
+document.oninput=update;update()</script></html>
