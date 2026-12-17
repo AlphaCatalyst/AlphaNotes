@@ -166,3 +166,89 @@ def verify_batch(snapshot, quotes, now):
         if q.get("volume_shares") and last.get("volume_shares"):
             check(math.isclose(q["volume_shares"], last["volume_shares"], rel_tol=.03, abs_tol=100),
                   f"{code}: volume unit mismatch")
+
+
+def validate_payload(data, cfg, now):
+    """Independently recompute invariants on the *serialized* public values."""
+    validate_config(cfg)
+    meta, bench = data["meta"], data["benchmarks"]
+    dates = bench["dates"]
+    check(len(dates) == 366 and dates == sorted(set(dates)) and dates[-1] <= now.date().isoformat(), "calendar")
+    check(valid_fx(meta["hkd_cny_rate"]) and meta["hkd_cny_date"] <= now.date().isoformat(), "FX timestamp")
+    check(meta["price_basis"] == "qfq" and meta["volume_unit"] == "shares", "units")
+    for key, symbol in BENCHMARKS.items():
+        b = bench[key]
+        check(b["symbol"] == symbol and len(b["close"]) == len(b["adj_close"]) == len(dates), key)
+        days = [i for i, x in enumerate(b["adj_close"]) if x is not None]
+        check(len(days) >= 220 and dates[days[-1]] == b["latest_date"] == meta["market_date"], f"{key}: date")
+        check(b["latest_close"] == b["close"][days[-1]] == b["adj_close"][days[-1]], f"{key}: close")
+        chain = [b["adj_close"][i] for i in days]
+        check(all(x > 0 for x in chain) and all(abs(y/x-1) < .15 for x,y in zip(chain, chain[1:])), key)
+        for n in (1, 5, 20):
+            check(abs((chain[-1]/chain[-1-n]-1)*100 - b[f"pct_{n}d"]) < .02, f"{key}: {n}D")
+    check(bench["is_trading_day"] == [v is not None for v in bench["hs300"]["adj_close"]], "session flags")
+    expected = {e["entity_id"]:e for e in cfg["entities"]}
+    check(len(data["entities"]) == len(expected) and {e["entity_id"] for e in data["entities"]} == set(expected),
+          "incomplete entities")
+    dy = {}
+    for e in data["entities"]:
+        code, s, latest = e["tx_quote_code"], e["series"], e["latest"]
+        config = expected[e["entity_id"]]
+        check(all(e[k] == config[k] for k in ("symbol", "currency", "tx_quote_code", "source_mask", "entity_type")),
+              f"{code}: config")
+        check(s["dates"] == dates and all(len(arr) == len(dates) for arr in s.values()), f"{code}: alignment")
+        for i, day in enumerate(dates):
+            score, h, rank = s["score"][i], s["h"][i], s["em_rank"][i]
+            check((score is None and h is None) or (
+                h is not None and score is not None and 0 <= score <= 100
+                and abs(score-50*(1+math.erf(h/math.sqrt(2)))) < .26), f"{code}: heat score {day}")
+            if rank is not None:
+                check(rank > 0 and 0 < s["em_pct"][i] <= 1, f"{code}: rank {day}")
+            for k in ("xhs_search", "xhs_user", "xhs_engage", "dy_idx", "dy_search"):
+                check(s[k][i] is None or s[k][i] >= 0, f"{code}: negative {k}")
+            if s["dy_idx"][i] is not None:
+                dy.setdefault(day, []).append(s["dy_idx"][i])
+        if latest["heat_date"]:
+            i = dates.index(latest["heat_date"])
+            check(dates[i] < now.date().isoformat() and s["score"][i] == latest["score"]
+                  and s["em_rank"][i] == latest["em_rank"] and s["dy_idx"][i] == latest["dy_idx"]
+                  and s["coverage"][i] == e["coverage"], f"{code}: heat date mismatch")
+            if latest["em_rank"] is not None:
+                check(1 <= latest["em_rank"] <= latest["em_pool_size"] and
+                      abs(latest["em_rank"]/latest["em_pool_size"] - latest["em_pct_rank"]) < .0001,
+                      f"{code}: rank pool")
+        if e["entity_type"] != "stock":
+            check(s["close"] == bench["hog_sector"]["close"] and latest["rs_20d_sector"] is None, "ETF mapping")
+            continue
+        valid = [i for i,v in enumerate(s["adj_close"]) if v is not None]
+        check(len(valid) >= 200 and dates[valid[-1]] == latest["price_date"], f"{code}: short history")
+        check(latest["close"] == s["close"][valid[-1]] == s["adj_close"][valid[-1]]
+              and latest["pct_1d"] == s["pct_chg"][valid[-1]], f"{code}: price date mismatch")
+        if not code.startswith("hk"):
+            check(valid == [i for i, flag in enumerate(bench["is_trading_day"]) if flag], f"{code}: sessions")
+        for i in valid:
+            check(s["low"][i] <= min(s["open"][i],s["qfq_close"][i]) <= max(s["open"][i],s["qfq_close"][i]) <= s["high"][i]
+                  and abs(s["qfq_close"][i]-s["adj_close"][i]) < .006, f"{code}: bad candle {dates[i]}")
+            vol = s["volume_shares"][i]
+            check(vol is None or (type(vol) is int and 0 <= vol < 1e12), f"{code}: volume")
+        for i,j in zip(valid,valid[1:]):
+            change = (s["adj_close"][j]/s["adj_close"][i]-1)*100
+            check(abs(change) < (60 if code.startswith("hk") else 15)
+                  and abs(change-s["pct_chg"][j]) < .05, f"{code}: QFQ break {dates[j]}")
+        for key, field in (("hog_sector","rs_20d_sector"), ("hs300","rs_20d_hs300")):
+            b = bench[key]["adj_close"]
+            common = [i for i in valid if b[i] is not None]
+            x,y = common[-21],common[-1]
+            rs = (s["adj_close"][y]/s["adj_close"][x])/(b[y]/b[x])-1
+            check(abs(rs-latest[field]) < .0002 and latest["rs_start"] == dates[x] and latest["rs_end"] == dates[y],
+                  f"{code}: {field} inconsistent")
+        f, v = config["fundamentals"], e["valuation"]
+        fx = meta["hkd_cny_rate"] if e["currency"] == "HKD" else 1.
+        cap = latest["close"]*fx*f["total_shares_yi"]
+        pb = latest["close"]*fx/(f.get("bvps_cny") or f["bvps_local"])
+        check(abs(v["mcap_yi_cny"]-cap) < .015 and abs(v["pb_latest"]-pb) < .01
+              and abs(v["ev_yi_cny"]-cap-f["net_debt_yi"]) < .015
+              and abs(v["ev_per_head_yuan"]-(cap+f["net_debt_yi"])*1e4/f["run_rate_heads_wan"]) < 1,
+              f"{code}: valuation")
+    check(not any(len(vals) >= 2 and max(vals) == 0 for vals in dy.values()), "all-zero Douyin")
+    check(meta["sources_status"]["douyin_idx"]["latest_date"] == max(dy, default=None), "Douyin watermark")

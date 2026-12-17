@@ -1384,10 +1384,14 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
     def _load_mkt(sym: str) -> pd.DataFrame:
         rows = conn.execute(
-            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, volume_shares, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
+            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, volume_shares, data_source, updated_at FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
             (sym, start_d),
         ).fetchall()
-        return pd.DataFrame([dict(r) for r in rows]) if rows else pd.DataFrame()
+        records = [dict(r) for r in rows]
+        quality.validate_bars(sym.replace(".", ""), records, now_cst())
+        quality.check(all(r["data_source"] in {"sina_index", "sina_raw+sina_qfq", "tencent_raw+sina_qfq"}
+                          for r in records), f"{sym}: unverified legacy rows; run rebuild-market")
+        return pd.DataFrame(records)
 
     # Benchmarks
     hs300_df = _load_mkt("sh.000300")
@@ -1420,15 +1424,21 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "adj_close": adjs,
         }
 
-    # Latest FX rate from HK daily or intraday
-    fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_intraday WHERE symbol='hk.02419' ORDER BY trade_date DESC, slot_time DESC LIMIT 1").fetchone()
-    if not fx_row:
-        fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_daily WHERE symbol='hk.02419' ORDER BY trade_date DESC LIMIT 1").fetchone()
-    hkd_cny = float(fx_row["fx_rate_cny"]) if fx_row and fx_row["fx_rate_cny"] else 0.8531
+    fx_row = conn.execute("""
+        SELECT fx_rate_cny,trade_date FROM fact_market_intraday WHERE symbol='hk.02419'
+        ORDER BY trade_date DESC, slot_time DESC LIMIT 1
+    """).fetchone()
+    quality.check(fx_row and quality.valid_fx(fx_row["fx_rate_cny"]) and
+                  0 <= (now_cst().date()-dt.date.fromisoformat(fx_row["trade_date"])).days <= 12, "missing/stale HKD/CNY")
+    hkd_cny = float(fx_row["fx_rate_cny"])
 
     # Source watermarks
     def _wm(src: str) -> str | None:
-        r = conn.execute("SELECT MAX(obs_date) FROM fact_heat_daily WHERE source=? AND is_latest=1 AND quality_flag='ok'", (src,)).fetchone()
+        metric = {"xhs_pgy": "search_score", "douyin_idx": "hot_index", "em_rank": "rank"}[src]
+        r = conn.execute("""
+            SELECT MAX(obs_date) FROM fact_heat_daily
+            WHERE source=? AND metric=? AND is_latest=1 AND quality_flag='ok' AND obs_date < ?
+        """, (src, metric, now_cst().date().isoformat())).fetchone()
         return r[0] if r else None
 
     wm_xhs, wm_dy, wm_em = _wm("xhs_pgy"), _wm("douyin_idx"), _wm("em_rank")
@@ -1483,27 +1493,11 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         m_adj_map = dict(zip(mdf["trade_date"], mdf["adj_close"])) if not mdf.empty else {}
         m_pct_map = dict(zip(mdf["trade_date"], mdf["pct_chg"])) if not mdf.empty else {}
         m_vol_map = dict(zip(mdf["trade_date"], mdf["volume_shares"])) if not mdf.empty else {}
-        # Forward-adjusted (qfq) OHLC for smooth K-line matching latest trading price
-        m_qfq_open: dict[str, float | None] = {}
-        m_qfq_high: dict[str, float | None] = {}
-        m_qfq_low: dict[str, float | None] = {}
-        m_qfq_close: dict[str, float | None] = {}
-        if not mdf.empty:
-            valid_ratio_rows = mdf[(mdf["close"].notna()) & (mdf["close"] > 0) & (mdf["adj_close"].notna()) & (mdf["adj_close"] > 0)]
-            last_ratio = float(valid_ratio_rows.iloc[-1]["adj_close"] / valid_ratio_rows.iloc[-1]["close"]) if not valid_ratio_rows.empty else 1.0
-            for _, mr in mdf.iterrows():
-                td = str(mr["trade_date"])
-                c_val = _to_float(mr["close"])
-                a_val = _to_float(mr["adj_close"])
-                o_val = _to_float(mr["open"])
-                h_val = _to_float(mr["high"])
-                l_val = _to_float(mr["low"])
-                fac = ((a_val / c_val) / last_ratio) if (c_val and c_val > 0 and a_val and a_val > 0 and last_ratio > 0) else 1.0
-                if c_val is not None:
-                    m_qfq_close[td] = c_val * fac
-                    m_qfq_open[td] = (o_val * fac) if o_val is not None else c_val * fac
-                    m_qfq_high[td] = (h_val * fac) if h_val is not None else c_val * fac
-                    m_qfq_low[td] = (l_val * fac) if l_val is not None else c_val * fac
+        # adj_close already is QFQ; apply the same dated factor to raw OHLC.
+        factors = mdf["adj_close"] / mdf["close"]
+        def adjusted(field):
+            prices = dict(zip(mdf["trade_date"], mdf[field] * factors))
+            return [_r(prices.get(d), 4) for d in cal]
 
         s_score = [_r(cmap[d]["composite_score"], 1) if d in cmap else None for d in cal]
         s_h = [_r(cmap[d]["composite_h"], 2) if d in cmap else None for d in cal]
@@ -1520,12 +1514,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         s_em_rank = [cmap[d]["em_rank"] if d in cmap else None for d in cal]
         s_em_pct = [_r(cmap[d]["em_pct_rank"], 4) if d in cmap else None for d in cal]
         s_notes = [cmap[d]["peak_note"] if d in cmap else None for d in cal]
-        s_adj = [_r(m_adj_map.get(d), 3) for d in cal]
+        s_adj = [_r(m_adj_map.get(d), 4) for d in cal]
         s_close = [_r(m_close_map.get(d), 3) for d in cal]
-        s_open = [_r(m_qfq_open.get(d), 2) for d in cal]
-        s_high = [_r(m_qfq_high.get(d), 2) for d in cal]
-        s_low = [_r(m_qfq_low.get(d), 2) for d in cal]
-        s_qfq_close = [_r(m_qfq_close.get(d), 2) for d in cal]
+        s_open, s_high, s_low = map(adjusted, ("open", "high", "low"))
+        s_qfq_close = s_adj
         s_pct = [_r(m_pct_map.get(d), 2) for d in cal]
 
         # Latest settled composite observation: prefer latest date with full expected coverage
@@ -1544,10 +1536,13 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         stock_adj_s = pd.Series([m_adj_map.get(d) for d in cal], index=cal, dtype=float)
         rs_sec = _relative_strength(stock_adj_s, bench_adj_series["hog_sector"], 20) if ent["entity_type"] == "stock" else None
         rs_hs = _relative_strength(stock_adj_s, bench_adj_series["hs300"], 20) if ent["entity_type"] == "stock" else None
+        common = stock_adj_s[stock_adj_s.notna() & bench_adj_series["hog_sector"].notna()].index
+        rs_start = common[-21] if rs_sec is not None else None
+        rs_end = common[-1] if rs_sec is not None else None
 
         # Descriptive heat vs excess-return divergence
         div_tag = None
-        if lat_c and lat_c["composite_h"] is not None and rs_sec is not None:
+        if lat_c and lat_c["obs_date"] == rs_end and lat_c["composite_h"] is not None and rs_sec is not None:
             if lat_c["composite_h"] >= 1.5 and rs_sec < 0:
                 div_tag = "有热无价"
             elif lat_c["composite_h"] <= 0.0 and rs_sec > 0.05:
@@ -1555,8 +1550,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
         # Previous day EM rank change
         em_chg = None
-        if len(valid_c) >= 2 and valid_c[-1].get("em_rank") and valid_c[-2].get("em_rank"):
-            em_chg = int(valid_c[-2]["em_rank"] - valid_c[-1]["em_rank"])  # positive = improved
+        if lat_c and lat_c["em_rank"]:
+            prev = (dt.date.fromisoformat(lat_c["obs_date"]) - dt.timedelta(days=1)).isoformat()
+            if cmap.get(prev, {}).get("em_rank"):
+                em_chg = int(cmap[prev]["em_rank"] - lat_c["em_rank"])
 
         # Valuation block (live recalculated from latest close + audited fundamentals)
         val_block = None
@@ -1648,6 +1645,9 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "contrib_dy": _r(lat_c["contrib_dy"], 2) if lat_c else None,
                 "contrib_em": _r(lat_c["contrib_em"], 2) if lat_c else None,
                 "price_date": str(lat_m["trade_date"]) if lat_m is not None else None,
+                "price_source": lat_m["data_source"],
+                "rs_start": rs_start,
+                "rs_end": rs_end,
                 "close": _r(_to_float(lat_m["close"]), 3) if lat_m is not None else None,
                 "pct_1d": _r(_to_float(lat_m["pct_chg"]), 2) if lat_m is not None else None,
                 "rs_20d_sector": _r(rs_sec, 4),
@@ -1695,6 +1695,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "headline_thesis": cfg["headline_thesis"],
             "schedule_summary": cfg["schedule"]["summary"],
             "hkd_cny_rate": _r(hkd_cny, 4),
+            "hkd_cny_date": fx_row["trade_date"],
+            "market_date": bench_out["hog_sector"]["latest_date"],
+            "price_basis": "qfq",
+            "volume_unit": "shares",
             "sources_status": {
                 "xhs_pgy": {"label": "小红书 · 蒲公英", "latest_date": wm_xhs, "status": "ok" if wm_xhs else "missing"},
                 "douyin_idx": {"label": "抖音指数", "latest_date": wm_dy, "status": "ok" if wm_dy else "missing"},
@@ -1707,7 +1711,11 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
     }
 
     # Write fixed filename data/heat-v2.json + lean manifest.json (zero repo bloat!)
-    data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    for info in payload["meta"]["sources_status"].values():
+        if info["latest_date"] and (now_cst().date()-dt.date.fromisoformat(info["latest_date"])).days > 2:
+            info["status"] = "lagging"
+    data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    quality.validate_payload(json.loads(data_bytes), cfg, now_cst())
     digest = sha256_bytes(data_bytes)
     export_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(export_dir / "heat-v2.json", data_bytes)
