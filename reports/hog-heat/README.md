@@ -13,6 +13,21 @@
 3. **盘中每 10 分钟准实时行情与低频静态发布**
    - 前端打开秒读 `data/manifest.json` + `data/heat-v2.json`（以 `sha256` 参数破缓存，保持仓库精简）；交易时段通过浏览器直连公共实时行情接口每 10 分钟刷新 7 股、大盘与养殖 ETF（`159865`）。
    - 服务端在交易日 `09:15`（热度日更）与 `15:15`（收盘定格）低频推送更新，并在交易时段每 10 分钟本地沉淀完整盘中分时轨迹至 SQLite WAL 主库，配套不可变原始归档与 GFS 滚动快照备份。
+4. **单股 K 线与日成交量**
+   - 成交量与 K 线共用日期、缩放窗口和十字准星，收盘价不低于开盘价为红色，否则为绿色。悬停或轻触查看当日股数；多股、板块词及相对收益模式不绘制量柱。
+   - `series.volume_shares` 按 `series.dates` 对齐，单位为股。腾讯日线第六列 A 股为手（×100，存在整手舍入），港股为股；BaoStock 和已归一化的日行情直接使用股数。成交量不复权，缺失保留 `null`，不以成交额推算。
+
+## 成交量补录与验证
+
+常规日行情同步自动写入成交量。若只需对已有 K 线补空缺，可在本目录运行下列命令，使用已有 SQLite 的隔离副本和独立输出目录。`sync-volume` 不重算热度、不改价格、不调用付费接口、不发布；`--baostock-dir` 可选。
+
+```bash
+python3 scripts/pig_heat_v2.py sync-volume --data-dir "$DB_COPY_ROOT" --export-dir "$CHECK_OUTPUT" --baostock-dir "$BAOSTOCK_DAILY_DIR"
+python3 -m pytest -q scripts/test_pig_heat_v2.py
+python3 scripts/check_volume_ui.py "$CHECK_OUTPUT"  # 需要 Playwright 和 Chromium
+```
+
+补录前应先确认副本中 `db/pig_heat.sqlite3` 的日 K 已更新。发布时从最新数据库统一导出数据和清单，勿用测试快照覆盖新数据。
 
 ## 口径与免责声明
 

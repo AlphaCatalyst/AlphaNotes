@@ -512,7 +512,7 @@
     line-height: 1.55;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
     min-width: 225px;
-    max-width: 380px;
+    max-width: min(380px, calc(100% - 16px));
     display: none;
   }
   .tt-head { font-weight: 700; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.14); display: flex; justify-content: space-between; gap: 8px; }
@@ -665,7 +665,7 @@
   <!-- ==================== 第 2 屏：双轨交互主图 + 7 企分级全景表 ==================== -->
   <h2>
     <span id="chartTitle">热度 × 行情双轨对照</span>
-    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
+    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线、日成交量与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
   </h2>
 
   <div class="chart-card">
@@ -896,7 +896,7 @@
   const fmt = (v, d = 2) => (v == null || !Number.isFinite(v)) ? "—" : Number(v).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d });
   const fmtSigned = (v, d = 2, suf = "%") => (v == null || !Number.isFinite(v)) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${suf}`;
   const chgCls = v => (v == null || !Number.isFinite(v) || Math.abs(v) < 1e-9) ? "flat" : (v > 0 ? "up" : "down");
-  const wd = iso => { const d = new Date(iso + "T00:00:00+08:00"); return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getDay()]; };
+  const wd = iso => { const d = new Date(iso + "T00:00:00Z"); return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getUTCDay()]; };
   const sigmaColor = h => h == null ? "var(--faint)" : h >= 2.0 ? "var(--up)" : h >= 1.0 ? "var(--warn)" : h <= -1.0 ? "var(--cool)" : "var(--muted)";
   const sigmaBadgeCls = h => h == null ? "b-flat" : h >= 1.5 ? "b-hot" : h <= -1.0 ? "b-cool" : "b-flat";
 
@@ -1408,6 +1408,7 @@
   }
 
   function renderDualChart() {
+    chartGeo?.hideCross();
     const selEnts = getSelectedEntities();
     const isMulti = selEnts.length >= 2;
     const ent = selEnts[0];
@@ -1444,7 +1445,11 @@
     const [s0, s1] = ensureViewRange(totalN);
     const dates = allDates.slice(s0, s1);
     const n = dates.length;
-    const isTd = state.data.benchmarks.is_trading_day.slice(s0, s1);
+    const showVolume = effectiveMktMode === "kline";
+    const qfqCloseAll = ent.series.qfq_close || ent.series.close || [];
+    const qfqCloseArr = qfqCloseAll.slice(s0, s1);
+    // Use the selected stock's own calendar: HK and mainland trading days differ.
+    const isTd = showVolume ? qfqCloseArr.map(Number.isFinite) : state.data.benchmarks.is_trading_day.slice(s0, s1);
     document.getElementById("rangeBadge").textContent = `${dates[0]} ~ ${dates[n - 1]} · ${n}天`;
 
     // Benchmarks slice
@@ -1513,8 +1518,9 @@
     const openArr = (ent.series.open || []).slice(s0, s1);
     const highArr = (ent.series.high || []).slice(s0, s1);
     const lowArr = (ent.series.low || []).slice(s0, s1);
-    const qfqCloseAll = ent.series.qfq_close || ent.series.close || [];
-    const qfqCloseArr = qfqCloseAll.slice(s0, s1);
+    const volumes = showVolume && ent.series.volume_shares?.length === totalN
+      ? ent.series.volume_shares.slice(s0, s1).map((v, i) => isTd[i] && Number.isSafeInteger(v) && v >= 0 ? v : null)
+      : [];
     const pctDayArr = (ent.series.pct_chg || []).slice(s0, s1);
     const ma5Arr = computeTradingMA(qfqCloseAll, 5).slice(s0, s1);
     const ma20Arr = computeTradingMA(qfqCloseAll, 20).slice(s0, s1);
@@ -1581,10 +1587,14 @@
     emptyBar.querySelectorAll("[data-snap-start]").forEach(b => b.addEventListener("click", () => setViewRange(Number(b.dataset.snapStart), totalN - 1, totalN, true)));
 
     // Geometry
-    const W = 1060, H = 452;
+    const narrow = showVolume && window.matchMedia("(max-width: 640px)").matches;
+    const W = narrow ? 600 : 1060;
     const padL = 62, padR = 26;
     const plotW = W - padL - padR;
     const topT = 18, topH = 176, gap = 28, botT = topT + topH + gap, botH = 198;
+    const volT = botT + botH + 32, volH = 94;
+    const plotBottom = showVolume ? volT + volH : botT + botH;
+    const H = plotBottom + 32;
     const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
 
     const buildPath = (arr, yFn, breakOnNull = false) => {
@@ -1622,6 +1632,7 @@
         const w = Math.min(W - padR, xOf(i) + step * 0.5) - x0;
         wkBands += `<rect x="${x0.toFixed(1)}" y="${topT}" width="${Math.max(1, w).toFixed(1)}" height="${topH}" fill="var(--weekend)"/>`;
         wkBands += `<rect x="${x0.toFixed(1)}" y="${botT}" width="${Math.max(1, w).toFixed(1)}" height="${botH}" fill="var(--weekend)"/>`;
+        if (showVolume) wkBands += `<rect x="${x0.toFixed(1)}" y="${volT}" width="${w.toFixed(1)}" height="${volH}" fill="var(--weekend)"/>`;
       }
     }
 
@@ -1900,11 +1911,12 @@
 
     // ==================== LOWER TRACK (Single K-line OR Multi-Entity Cumulative % / Excess RS) ====================
     let botGrids = "", botMarks = "", botTitle = "", botLegend = "";
+    let volumeMarks = "";
     let yBotForCross = () => null;
     let botDotColor = "var(--c-stock)";
     let activeLines = [];
 
-    if (!isMulti && effectiveMktMode === "kline") {
+    if (showVolume) {
       const ccy = ent.currency === "HKD" ? "HK$" : "¥";
       botTitle = `下轨 · ${ent.name} 前复权 K 线图 (${ccy}) · 红涨绿跌`;
       botLegend = `
@@ -1930,7 +1942,22 @@
         botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${pv.toFixed(2)}</text>`;
       }
 
-      const cw = Math.max(2.2, Math.min(12, plotW / Math.max(n, 1) * 0.72));
+      const validVolumes = volumes.filter(Number.isFinite);
+      const maxVolume = Math.max(0, ...validVolumes);
+      const lastCandle = isTd.lastIndexOf(true);
+      const label = validVolumes.length
+        ? `${dates[lastCandle]} · ${volumes[lastCandle] == null ? "—" : fmtCompact(volumes[lastCandle]) + "股"}`
+        : "当前区间暂无数据";
+      botLegend += `<span class="legend-item">日成交量 · ${esc(label)}</span>`;
+      volumeMarks = `<text x="${padL + 4}" y="${volT - 10}" font-size="${narrow ? 17 : 11}" font-weight="600" fill="var(--muted)">日成交量（股）</text>`;
+      for (const fraction of maxVolume > 0 ? [0, 0.5, 1] : [0]) {
+        const y = plotBottom - volH * fraction;
+        volumeMarks += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--hair)"/>`;
+        if (validVolumes.length) {
+          volumeMarks += `<text x="${padL - 7}" y="${y + 4}" text-anchor="end" font-size="${narrow ? 13 : 10.5}" fill="var(--muted)">${fraction === 0 ? "0" : fmtCompact(maxVolume * fraction)}</text>`;
+        }
+      }
+      const cw = Math.min(12, plotW / Math.max(n, 1) * 0.72);
       for (let i = 0; i < n; i++) {
         const o = openArr[i], h = highArr[i], l = lowArr[i], c = qfqCloseArr[i];
         if (o == null || h == null || l == null || c == null) continue;
@@ -1942,6 +1969,10 @@
         const bodyH = Math.max(1.2, Math.abs(yc - yo));
         botMarks += `<line x1="${x.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1.2"/>`;
         botMarks += `<rect x="${(x - cw / 2).toFixed(1)}" y="${bodyY.toFixed(1)}" width="${cw.toFixed(1)}" height="${bodyH.toFixed(1)}" fill="${isUp ? "var(--bg)" : col}" stroke="${col}" stroke-width="1.25"/>`;
+        if (volumes[i] > 0) {
+          const height = volH * volumes[i] / maxVolume;
+          volumeMarks += `<rect data-date="${esc(dates[i])}" x="${(x - cw / 2).toFixed(1)}" y="${(plotBottom - height).toFixed(1)}" width="${cw.toFixed(1)}" height="${height.toFixed(1)}" fill="${col}"/>`;
+        }
       }
       if (state.showMa) {
         botMarks += `<path d="${buildPath(ma5Arr, yBot, false)}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9"/>`;
@@ -2007,11 +2038,11 @@
     }
 
     // X ticks
-    const xCount = Math.min(8, n);
+    const xCount = Math.min(narrow ? 5 : 8, n);
     let xTicks = "";
     for (let t = 0; t < xCount; t++) {
       const i = Math.round(t * (n - 1) / Math.max(xCount - 1, 1));
-      xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
+      xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="${narrow ? 16 : 11}" fill="var(--muted)">${dates[i].slice(5)}</text>`;
     }
 
     const legEl = document.getElementById("chartLegend");
@@ -2033,11 +2064,12 @@
         ${topMarks}
         ${evMarks}
         ${botMarks}
+        ${showVolume ? `<g id="dailyVolume">${volumeMarks}</g>` : ""}
         ${xTicks}
-        <line id="dualCross" x1="0" y1="${topT}" x2="0" y2="${botT + botH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
+        <line id="dualCross" x1="0" y1="${topT}" x2="0" y2="${plotBottom}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
         <circle id="crossDotTop" r="4.2" fill="${topDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
         <circle id="crossDotBot" r="4.2" fill="${botDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
-        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${botT + botH - topT}" fill="transparent" style="cursor:grab;"/>
+        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${plotBottom - topT}" fill="transparent" style="cursor:grab;"/>
       </svg>
     `;
 
@@ -2135,18 +2167,19 @@
               mktHtml = `
                 <div class="tt-row"><span>开 / 收 (${ccy})</span><b>${fmt(openArr[idx], 2)} / ${fmt(qfqCloseArr[idx], 2)}</b></div>
                 <div class="tt-row"><span>高 / 低</span><span>${fmt(highArr[idx], 2)} / ${fmt(lowArr[idx], 2)}</span></div>
+                <div class="tt-row"><span>日成交量</span><b>${volumes[idx] == null ? "—" : fmt(volumes[idx], 0) + " 股"}</b></div>
                 <div class="tt-row"><span>日涨跌幅</span><b style="color:${pctDayArr[idx] > 0 ? "#fca5a5" : pctDayArr[idx] < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(pctDayArr[idx], 2)}</b></div>
                 ${state.showMa && (ma5Arr[idx] != null || ma20Arr[idx] != null) ? `<div class="tt-row"><span>MA5 / MA20</span><span>${fmt(ma5Arr[idx], 2)} / ${fmt(ma20Arr[idx], 2)}</span></div>` : ""}
               `;
             } else {
-              mktHtml = `<div class="tt-row"><span>行情</span><span>休市日（无 K 线）</span></div>`;
+              mktHtml = `<div class="tt-row"><span>行情</span><span>无 K 线</span></div><div class="tt-row"><span>日成交量</span><span>—</span></div>`;
             }
           } else {
             mktHtml = activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("");
           }
 
           tip.innerHTML = `
-            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
+            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] || showVolume ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
             ${heatHtml}
             <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
             ${mktHtml}
@@ -2209,11 +2242,14 @@
   function bindChartInteractions() {
     const chartWrap = document.getElementById("dualChartWrap");
     const navWrap = document.getElementById("navChartWrap");
+    window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
+      if (chartGeo) scheduleChartRedraw();
+    });
 
     // 1) Main chart: hover crosshair + mouse drag pan + wheel cursor-centered zoom + mobile touch pan/pinch
     let panDrag = null;
     chartWrap.addEventListener("pointerdown", e => {
-      if (!chartGeo || e.button !== 0) return;
+      if (!chartGeo || e.button !== 0 || e.pointerType === "touch") return;
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
@@ -2232,7 +2268,7 @@
       if (hit) hit.style.cursor = "grabbing";
     });
     chartWrap.addEventListener("pointermove", e => {
-      if (!chartGeo) return;
+      if (!chartGeo || e.pointerType === "touch") return;
       if (panDrag) {
         const dx = e.clientX - panDrag.startX;
         if (Math.abs(dx) > 3) panDrag.moved = true;
@@ -2244,14 +2280,17 @@
         }
         return;
       }
+      showAtX(e.clientX);
+    });
+    function showAtX(clientX) {
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
-      const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
+      const relX = (clientX - rect.left) / rect.width * chartGeo.W;
       if (relX < chartGeo.padL || relX > chartGeo.W - chartGeo.padR) { chartGeo.hideCross(); return; }
       const idx = Math.max(0, Math.min(chartGeo.n - 1, Math.round((relX - chartGeo.padL) / chartGeo.plotW * (chartGeo.n - 1))));
-      chartGeo.showAtIndex(idx, e.clientX);
-    });
+      chartGeo.showAtIndex(idx, clientX);
+    }
     const endPan = () => {
       panDrag = null;
       const hit = document.getElementById("dualHit");
@@ -2259,7 +2298,10 @@
     };
     chartWrap.addEventListener("pointerup", endPan);
     chartWrap.addEventListener("pointercancel", endPan);
-    chartWrap.addEventListener("pointerleave", () => { if (!panDrag && chartGeo) chartGeo.hideCross(); });
+    chartWrap.addEventListener("pointerleave", e => { if (e.pointerType !== "touch" && !panDrag) chartGeo?.hideCross(); });
+    document.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch" && !chartWrap.contains(e.target)) chartGeo?.hideCross();
+    });
 
     // Cursor-centered mouse wheel zoom (60fps)
     chartWrap.addEventListener("wheel", e => {
@@ -2284,6 +2326,7 @@
     let touchState = null;
     chartWrap.addEventListener("touchstart", e => {
       if (!chartGeo) return;
+      chartGeo.hideCross();
       if (e.touches.length === 2) {
         const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
         touchState = { mode: "pinch", dist, origS0: state.viewStart, origE0: state.viewEnd, span: state.viewEnd - state.viewStart + 1 };
@@ -2322,7 +2365,14 @@
         }
       }
     }, { passive: false });
-    chartWrap.addEventListener("touchend", () => { touchState = null; }, { passive: true });
+    chartWrap.addEventListener("touchend", e => {
+      if (touchState?.mode === "pan" && !touchState.lockedHoriz && !e.touches.length) {
+        const { clientX, clientY } = e.changedTouches[0];
+        if (Math.hypot(clientX - touchState.startX, clientY - touchState.startY) < 8) showAtX(clientX);
+      }
+      touchState = null;
+    }, { passive: true });
+    chartWrap.addEventListener("touchcancel", () => { touchState = null; }, { passive: true });
 
     // 2) Bottom Navigator / Brush: left handle resize, right handle resize, center body pan, track click, dblclick reset
     let navDrag = null;
