@@ -13,6 +13,14 @@ MANIFEST_JSON="reports/hog-heat/data/manifest.json"
 
 cd "$REPO_ROOT"
 
+# The timer shares the primary checkout. Never run a paid sync, export data
+# or push a stale local main while a repair or another checkout is active.
+if [[ "$(git branch --show-current)" != main ]] || ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "[pig-heat-v2] Refusing publish outside a clean main checkout." >&2
+  exit 1
+fi
+git pull --ff-only origin main
+
 if [ "$MODE" = "heat" ]; then
   python3 "$SCRIPT_DIR/pig_heat_v2.py" sync-heat
   python3 "$SCRIPT_DIR/pig_heat_v2.py" backup
@@ -35,7 +43,6 @@ if git diff -- "$DATA_JSON" "$MANIFEST_JSON" | grep -E -i '(TIKHUB_API_KEY|Beare
 fi
 
 STAMP="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M CST')"
-git pull --rebase --autostash origin main
 git add "$DATA_JSON" "$MANIFEST_JSON"
 git commit -m "chore(hog-heat): v2 ${MODE} refresh ($STAMP)"
 git push origin main
