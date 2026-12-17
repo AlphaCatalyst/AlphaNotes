@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import json
 import math
+import sqlite3
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -142,10 +145,68 @@ def test_5_no_lookahead_and_quarantine_protection() -> None:
     print("PASS test_5_no_lookahead_and_quarantine_protection")
 
 
+def test_6_daily_volume_units_and_gaps() -> None:
+    assert v2.tx_volume_shares("sz001201", "182180.000") == 18_218_000
+    assert v2.tx_volume_shares("sh605296", "19268") == 1_926_800
+    assert v2.tx_volume_shares("hk02419", "250300.000") == 250_300
+    assert v2.tx_volume_shares("unknown", 123) is None
+    assert v2.tx_volume_shares("sz001201", "1.001") is None
+    assert v2.tx_volume_shares("sz001201", "1.23") == 123
+    assert v2.volume_shares(29_640_078) == 29_640_078
+    assert v2.volume_shares(0) == 0
+    for bad in (None, "", "-", -1, np.nan, pd.NA, np.inf, 1.5):
+        assert v2.volume_shares(bad) is None
+
+
+def test_7_volume_backfill_and_export() -> None:
+    cfg = json.loads(v2.DEFAULT_CONFIG_PATH.read_text())
+    cfg["entities"] = [e for e in cfg["entities"] if e["entity_id"] in ("002714.SZ", "02419.HK", "SECTOR_HOG")]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        path = root / "old.sqlite3"
+        old = sqlite3.connect(path)
+        old.executescript(v2.SCHEMA_SQL)
+        old.execute("ALTER TABLE fact_market_daily DROP COLUMN volume_shares")
+        old.executemany(
+            """INSERT INTO fact_market_daily (symbol,trade_date,close,adj_close,data_source,updated_at)
+               VALUES (?,?,10,20,'test','old')""",
+            [(s, f"2026-12-{d}") for s in ("sz.002714", "hk.02419") for d in (11, 14, 15, 16)],
+        )
+        old.commit()
+        old.close()
+        v2.open_db(path).close()
+        conn = v2.open_db(path)  # repeated migrations must be harmless
+        session = Mock()
+        rows = [["2026-12-11", 10, 10, 10, 10, "120"], ["2026-12-14", 10, 10, 10, 10, "0"],
+                ["2026-12-15", 10, 10, 10, 10, ""], ["2026-12-17", 10, 10, 10, 10, "999"]]
+        session.get.return_value.json.return_value = {"data": {
+            "sz002714": {"qfqday": rows, "hfqday": rows}, "hk02419": {"day": rows},
+        }}
+        frames = {"sz.002714": v2.fetch_tx_daily_kline(session, "sz002714")}
+        (root / "sz.002714.parquet").touch()
+        bs = pd.DataFrame({"date": ["2026-12-11", "2026-12-14", "2026-12-16"], "volume": [12001, np.nan, 13079]})
+        with patch.object(v2, "direct_session", return_value=session), patch.object(pd, "read_parquet", return_value=bs):
+            assert v2.sync_stock_volumes(conn, cfg, root, frames) == 5
+            assert v2.sync_stock_volumes(conn, cfg, root, frames) == 0
+            session.get.side_effect = v2.requests.Timeout()
+            assert v2.sync_stock_volumes(conn, cfg, None) == 0
+        assert conn.execute("SELECT COUNT(*) FROM fact_market_daily WHERE close=10 AND adj_close=20 AND updated_at='old'").fetchone()[0] == 8
+        manifest = v2.export_static_v2(conn, cfg, root)
+        conn.close()
+        raw = (root / "heat-v2.json").read_bytes()
+        assert manifest["sha256"] == v2.sha256_bytes(raw)
+        series = {e["entity_id"]: e["series"] for e in json.loads(raw)["entities"]}
+        assert series["002714.SZ"]["volume_shares"][-6:] == [12001, None, None, 0, None, 13079]
+        assert series["02419.HK"]["volume_shares"][-6:] == [120, None, None, 0, None, None]
+        assert "volume_shares" not in series["SECTOR_HOG"]
+
+
 if __name__ == "__main__":
     test_1_weekend_stratification_no_false_crash()
     test_2_em_rank_monotonicity_and_hk_cross_pool()
     test_3_dekang_sparse_xhs_protection()
     test_4_missing_douyin_variance_correction_and_badge()
     test_5_no_lookahead_and_quarantine_protection()
-    print("ALL 5 V2 COUNTER-EXAMPLE UNIT TESTS PASSED!")
+    test_6_daily_volume_units_and_gaps()
+    test_7_volume_backfill_and_export()
+    print("ALL 7 V2 TESTS PASSED!")

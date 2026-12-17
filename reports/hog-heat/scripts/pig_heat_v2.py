@@ -58,6 +58,7 @@ EM_HK_HIS_URL = "https://emappdata.eastmoney.com/stockrank/getHisHkUsList"
 EM_HK_LATEST_URL = "https://emappdata.eastmoney.com/stockrank/getCurrentHkUsLatest"
 TX_QT_URL = "https://qt.gtimg.cn/q="
 TX_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TX_RAW_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline"
 
 EM_APP_ID = "appId01"
 EM_GLOBAL_ID = "786e4c21-70dc-435a-93bb-38"
@@ -276,6 +277,7 @@ CREATE TABLE IF NOT EXISTS fact_market_daily (
     adj_close       REAL NOT NULL,
     pct_chg         REAL,
     amount_yi       REAL,
+    volume_shares   INTEGER,
     pb_mrq          REAL,
     total_mcap_yi   REAL,
     fx_rate_cny     REAL NOT NULL DEFAULT 1.0,
@@ -312,6 +314,8 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA busy_timeout = 10000;")
     conn.executescript(SCHEMA_SQL)
+    if "volume_shares" not in {row["name"] for row in conn.execute("PRAGMA table_info(fact_market_daily)")}:
+        conn.execute("ALTER TABLE fact_market_daily ADD COLUMN volume_shares INTEGER")
     return conn
 
 
@@ -701,6 +705,27 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
     return {"pool_size": pool_size, "data": rows}, recs
 
 
+def volume_shares(value: Any, multiplier: int = 1) -> int | None:
+    """BaoStock and Tencent HK report shares; Tencent A-share volume is in 100-share lots."""
+    if value is pd.NA or isinstance(value, bool):
+        return None
+    v = _to_float(value)
+    if v is None or v < 0:
+        return None
+    shares = v * multiplier
+    if shares > 2**53 - 1 or abs(shares - round(shares)) > 1e-6:
+        return None
+    return round(shares)
+
+
+def tx_volume_shares(code: str, value: Any) -> int | None:
+    if code.startswith("hk"):
+        return volume_shares(value)
+    if code.startswith(("sz", "sh")):
+        return volume_shares(value, 100)
+    return None
+
+
 def fetch_tx_daily_kline(sess: requests.Session, tx_code: str, n_days: int = 400) -> pd.DataFrame:
     """Fetch daily kline (raw + qfq/hfq) from Tencent fqkline API for A-shares, HK, ETFs & indices."""
     def _pull(adj: str) -> list[list[Any]]:
@@ -743,8 +768,58 @@ def fetch_tx_daily_kline(sess: requests.Session, tx_code: str, n_days: int = 400
             "adj_close": adj_c,
             "pct_chg": pct,
             "amount_yi": amt_yi,
+            "volume_shares": tx_volume_shares(tx_code, row[5]),
         })
     return pd.DataFrame(records)
+
+
+def sync_stock_volumes(
+    conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None,
+    tx_frames: dict[str, pd.DataFrame] | None = None,
+) -> int:
+    """Only update volumes on existing stock candles, never create or reprice daily rows."""
+    sess = direct_session()
+    updated = 0
+    for ent in cfg["entities"]:
+        if ent["entity_type"] != "stock":
+            continue
+        sym, code = ent["symbol"], ent["tx_quote_code"]
+        volumes: dict[str, int] = {}
+        frame = (tx_frames or {}).get(sym)
+        if frame is not None and not frame.empty and "volume_shares" in frame:
+            volumes = {d: int(v) for d, v in zip(frame["trade_date"], frame["volume_shares"]) if pd.notna(v)}
+        else:
+            # A failed adjusted feed must not prevent backfilling existing candles.
+            try:
+                resp = sess.get(TX_RAW_KLINE_URL, params={"param": f"{code},day,,,420,"}, timeout=15)
+                resp.raise_for_status()
+                for row in resp.json()["data"][code]["day"]:
+                    vol = tx_volume_shares(code, row[5]) if len(row) >= 6 else None
+                    if vol is not None:
+                        volumes[str(row[0])[:10]] = vol
+            except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+                print(f"[volume] tx fetch error for {sym}: {exc}", file=sys.stderr)
+
+        # Prefer exact share counts where available (Tencent rounds A-share lots).
+        if baostock_dir and not code.startswith("hk"):
+            path = baostock_dir / f"{sym}.parquet"
+            if path.is_file():
+                try:
+                    bs = pd.read_parquet(path, columns=["date", "volume"])
+                    for d, value in zip(pd.to_datetime(bs["date"]).dt.strftime("%Y-%m-%d"), bs["volume"]):
+                        vol = volume_shares(value)
+                        if vol is not None:
+                            volumes[d] = vol
+                except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
+                    print(f"[volume] BaoStock read error for {sym}: {exc}", file=sys.stderr)
+
+        with conn:
+            updated += conn.executemany(
+                """UPDATE fact_market_daily SET volume_shares=?
+                   WHERE symbol=? AND trade_date=? AND volume_shares IS NOT ?""",
+                ((vol, sym, day, vol) for day, vol in volumes.items()),
+            ).rowcount
+    return updated
 
 
 def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, dict[str, Any]]:
@@ -799,6 +874,7 @@ def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_di
 
     ts = iso_now()
     total_rows = 0
+    tx_frames = {}
     for sym, tx_code, fund, ccy in targets:
         df = pd.DataFrame()
         src = "tencent"
@@ -828,6 +904,7 @@ def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_di
         try:
             tdf = fetch_tx_daily_kline(sess, tx_code, n_days=420)
             if not tdf.empty:
+                tx_frames[sym] = tdf
                 if df.empty:
                     df = tdf.assign(pb_mrq=np.nan)
                     src = "tencent"
@@ -882,6 +959,7 @@ def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_di
                 )
                 total_rows += 1
         time.sleep(0.15)
+    sync_stock_volumes(conn, cfg, baostock_dir, tx_frames)
     return total_rows
 
 
@@ -1316,7 +1394,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
     def _load_mkt(sym: str) -> pd.DataFrame:
         rows = conn.execute(
-            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
+            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, volume_shares, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
             (sym, start_d),
         ).fetchall()
         return pd.DataFrame([dict(r) for r in rows]) if rows else pd.DataFrame()
@@ -1414,6 +1492,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         m_close_map = dict(zip(mdf["trade_date"], mdf["close"])) if not mdf.empty else {}
         m_adj_map = dict(zip(mdf["trade_date"], mdf["adj_close"])) if not mdf.empty else {}
         m_pct_map = dict(zip(mdf["trade_date"], mdf["pct_chg"])) if not mdf.empty else {}
+        m_vol_map = dict(zip(mdf["trade_date"], mdf["volume_shares"])) if not mdf.empty else {}
         # Forward-adjusted (qfq) OHLC for smooth K-line matching latest trading price
         m_qfq_open: dict[str, float | None] = {}
         m_qfq_high: dict[str, float | None] = {}
@@ -1607,6 +1686,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "high": s_high,
                 "low": s_low,
                 "qfq_close": s_qfq_close,
+                **({"volume_shares": [volume_shares(m_vol_map.get(d)) for d in cal]} if ent["entity_type"] == "stock" else {}),
                 "close": s_close,
                 "adj_close": s_adj,
                 "pct_chg": s_pct,
@@ -2036,7 +2116,7 @@ def sync_heat_all(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="AlphaNotes Pig-Heat V2 Pipeline")
-    ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "compute-export", "backup"])
+    ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "sync-volume", "compute-export", "backup"])
     ap.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
     ap.add_argument("--data-dir", default=None)
     ap.add_argument("--export-dir", default=str(DEFAULT_EXPORT_DIR))
@@ -2064,7 +2144,8 @@ def main() -> int:
         fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
         conn = open_db(data_dir / "db" / "pig_heat.sqlite3")
         try:
-            sync_dim_entities(conn, cfg)
+            if args.cmd != "sync-volume":
+                sync_dim_entities(conn, cfg)
 
             if args.cmd == "seed":
                 res = seed_existing_samples(
@@ -2091,6 +2172,9 @@ def main() -> int:
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
                 res = {"intraday": intra, "market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}
+            elif args.cmd == "sync-volume":
+                updated = sync_stock_volumes(conn, cfg, bs_dir)
+                res = {"volume_rows": updated, "manifest": export_static_v2(conn, cfg, export_dir)}
             elif args.cmd == "compute-export":
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
