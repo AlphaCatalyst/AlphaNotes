@@ -829,15 +829,22 @@ def sync_stock_volumes(
         sym, code = ent["symbol"], ent["tx_quote_code"]
         volumes: dict[str, int] = {}
         frame = (tx_frames or {}).get(sym)
-        if frame is not None and not frame.empty and "volume_shares" in frame:
-            volumes = {d: int(v) for d, v in zip(frame["trade_date"], frame["volume_shares"]) if pd.notna(v)}
+        has_daily = frame is not None and not frame.empty and {"trade_date", "volume_shares"} <= set(frame)
+        if has_daily:
+            # Normalized data (including Sina A-shares) is already in shares, never lots.
+            for d, value in zip(frame["trade_date"], frame["volume_shares"]):
+                vol = volume_shares(value)
+                if vol is not None:
+                    volumes[str(d)[:10]] = vol
         else:
             # A failed adjusted feed must not prevent backfilling existing candles.
             try:
                 resp = sess.get(TX_RAW_KLINE_URL, params={"param": f"{code},day,,,420,"}, timeout=15)
                 resp.raise_for_status()
                 for row in resp.json()["data"][code]["day"]:
-                    vol = tx_volume_shares(code, row[5]) if len(row) >= 6 else None
+                    if not isinstance(row, list) or len(row) < 6:
+                        continue
+                    vol = tx_volume_shares(code, row[5])
                     if vol is not None:
                         volumes[str(row[0])[:10]] = vol
             except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
@@ -856,11 +863,12 @@ def sync_stock_volumes(
                 except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
                     print(f"[volume] BaoStock read error for {sym}: {exc}", file=sys.stderr)
 
+        # Raw fallback / standalone backfill can never replace a verified observation.
         with conn:
             updated += conn.executemany(
                 """UPDATE fact_market_daily SET volume_shares=?
-                   WHERE symbol=? AND trade_date=? AND volume_shares IS NOT ?""",
-                ((vol, sym, day, vol) for day, vol in volumes.items()),
+                   WHERE symbol=? AND trade_date=? AND (volume_shares IS NULL OR (? AND volume_shares IS NOT ?))""",
+                ((vol, sym, day, has_daily, vol) for day, vol in volumes.items()),
             ).rowcount
     return updated
 

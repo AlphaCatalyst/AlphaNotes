@@ -188,6 +188,12 @@ def test_7_volume_backfill_and_export() -> None:
         with patch.object(v2, "direct_session", return_value=session), patch.object(pd, "read_parquet", return_value=bs):
             assert v2.sync_stock_volumes(conn, cfg, root, frames) == 5
             assert v2.sync_stock_volumes(conn, cfg, root, frames) == 0
+            # Sina reports shares, not lots. A subsequent fallback must not round or erase them.
+            sina = pd.DataFrame({"trade_date": ["2026-12-14", "2026-12-11", "2026-12-16"],
+                                 "volume_shares": [np.inf, 12137, -1]})
+            assert v2.sync_stock_volumes(conn, cfg, None, {"sz.002714": sina}) == 1
+            session.get.return_value.json.return_value["data"]["sz002714"]["day"] = rows
+            assert v2.sync_stock_volumes(conn, cfg, None) == 0
             session.get.side_effect = v2.requests.Timeout()
             assert v2.sync_stock_volumes(conn, cfg, None) == 0
         assert conn.execute("SELECT COUNT(*) FROM fact_market_daily WHERE close=10 AND adj_close=20 AND updated_at='old'").fetchone()[0] == 8
@@ -196,7 +202,7 @@ def test_7_volume_backfill_and_export() -> None:
         raw = (root / "heat-v2.json").read_bytes()
         assert manifest["sha256"] == v2.sha256_bytes(raw)
         series = {e["entity_id"]: e["series"] for e in json.loads(raw)["entities"]}
-        assert series["002714.SZ"]["volume_shares"][-6:] == [12001, None, None, 0, None, 13079]
+        assert series["002714.SZ"]["volume_shares"][-6:] == [12137, None, None, 0, None, 13079]
         assert series["02419.HK"]["volume_shares"][-6:] == [120, None, None, 0, None, None]
         assert "volume_shares" not in series["SECTOR_HOG"]
 
