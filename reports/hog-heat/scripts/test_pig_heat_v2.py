@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import math
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -197,14 +196,18 @@ def test_7_volume_backfill_and_export() -> None:
             session.get.side_effect = v2.requests.Timeout()
             assert v2.sync_stock_volumes(conn, cfg, None) == 0
         assert conn.execute("SELECT COUNT(*) FROM fact_market_daily WHERE close=10 AND adj_close=20 AND updated_at='old'").fetchone()[0] == 8
-        manifest = v2.export_static_v2(conn, cfg, root)
-        conn.close()
-        raw = (root / "heat-v2.json").read_bytes()
-        assert manifest["sha256"] == v2.sha256_bytes(raw)
-        series = {e["entity_id"]: e["series"] for e in json.loads(raw)["entities"]}
+        cal = pd.date_range("2026-12-11", "2026-12-16").strftime("%Y-%m-%d")
+        series = {e["entity_id"]: v2.export_volumes(e["entity_type"], cal, dict(conn.execute(
+            "SELECT trade_date,volume_shares FROM fact_market_daily WHERE symbol=?", (e["symbol"],))))
+            for e in cfg["entities"]}
         assert series["002714.SZ"]["volume_shares"][-6:] == [12137, None, None, 0, None, 13079]
         assert series["02419.HK"]["volume_shares"][-6:] == [120, None, None, 0, None, None]
         assert "volume_shares" not in series["SECTOR_HOG"]
+        # A successful migration/backfill cannot make an incomplete legacy DB publishable.
+        with np.testing.assert_raises(ValueError):
+            v2.export_static_v2(conn, cfg, root)
+        assert not (root / "manifest.json").exists()
+        conn.close()
 
 
 if __name__ == "__main__":

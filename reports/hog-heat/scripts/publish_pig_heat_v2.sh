@@ -20,6 +20,11 @@ if [[ "$(git branch --show-current)" != main ]] || ! git diff --quiet || ! git d
   exit 1
 fi
 git pull --ff-only origin main
+base="$(git rev-parse HEAD)"
+if [[ "$base" != "$(git rev-parse origin/main)" ]]; then
+  echo "[pig-heat-v2] Local main is ahead; manual review required." >&2
+  exit 1
+fi
 
 if [ "$MODE" = "heat" ]; then
   python3 "$SCRIPT_DIR/pig_heat_v2.py" sync-heat
@@ -29,6 +34,13 @@ elif [ "$MODE" = "eod" ]; then
 else
   echo "[pig-heat-v2] Unknown mode: $MODE (expected heat|eod)" >&2
   exit 2
+fi
+
+python3 "$SCRIPT_DIR/pig_heat_v2.py" verify-export
+if [[ "$(git branch --show-current)" != main || "$(git rev-parse HEAD)" != "$base" ]] ||
+   ! git diff --cached --quiet; then
+  echo "[pig-heat-v2] Checkout changed during sync; refusing to publish." >&2
+  exit 1
 fi
 
 if git diff --quiet -- "$DATA_JSON" "$MANIFEST_JSON"; then

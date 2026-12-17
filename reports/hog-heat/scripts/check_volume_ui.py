@@ -1,5 +1,6 @@
 """Offline Chromium smoke check: python check_volume_ui.py [export-directory]."""
 
+import hashlib
 import json
 import sys
 from datetime import date
@@ -20,18 +21,25 @@ def check(browser, payload, mobile):
 
     def serve(route):
         url = route.request.url
+        raw = json.dumps(payload, ensure_ascii=False).encode()
         if url.split("?", 1)[0].endswith("/index.html"):
             route.fulfill(path=ROOT / "index.html", content_type="text/html")
         elif "/data/manifest.json?" in url:
-            route.fulfill(json={"data_file": "heat-v2.json", "realtime_config": {}})
+            route.fulfill(json={"data_file": "heat-v2.json", "sha256": hashlib.sha256(raw).hexdigest()})
         elif "/data/heat-v2.json?" in url:
-            route.fulfill(json=payload)
+            route.fulfill(body=raw, content_type="application/json")
         else:
             route.abort()
 
     page.route("**/*", serve)
     page.goto("http://localhost/index.html")
     page.locator("#dailyVolume").wait_for()
+    for entity in payload["entities"]:
+        if entity["tier"] == 1:
+            latest = entity["latest"]
+            row = page.locator(f'#tierTableBody [data-eid="{entity["entity_id"]}"]')
+            assert latest["rs_end"][5:] in row.inner_text() and latest["rs_start"][5:] in row.inner_text()
+            assert str(latest["close"]) in row.inner_text() or f'{latest["close"]:.2f}' in row.inner_text()
     page.locator("#dualChartWrap").evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -123,6 +131,14 @@ def check(browser, payload, mobile):
             assert not page.locator("#dailyVolume rect").count()
             assert "暂无数据" in page.locator("#chartLegend").inner_text()
         dr["volume_shares"] = original
+        # Even a correctly hashed payload must never render the corrupted 20D value.
+        latest = payload["entities"][0]["latest"]
+        rs = latest["rs_20d_sector"]
+        latest["rs_20d_sector"] = 17.4889
+        page.goto("http://localhost/index.html")
+        page.locator("#errBanner").wait_for()
+        assert not page.locator("#tierTableBody tr.entity-row").count()
+        latest["rs_20d_sector"] = rs
     assert not errors, errors
     page.close()
 
@@ -130,11 +146,8 @@ def check(browser, payload, mobile):
 if __name__ == "__main__":
     data = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data"
     payload = json.loads((data / "heat-v2.json").read_text())
-    for e in payload["entities"]:
-        if e["entity_type"] == "stock" and "volume_shares" not in e["series"]:
-            # Allow running against legacy snapshots before the first volume export.
-            assert len(sys.argv) == 1, f"volume_shares missing from {e['entity_id']}"
-            e["series"]["volume_shares"] = [i * 10001 if v else None for i, v in enumerate(e["series"]["qfq_close"])]
+    manifest = json.loads((data / "manifest.json").read_text())
+    assert manifest["sha256"] == hashlib.sha256((data / "heat-v2.json").read_bytes()).hexdigest()
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for mobile in (False, True):

@@ -15,7 +15,25 @@
    - 服务端在交易日 `09:15`（热度日更）与 `15:15`（收盘定格）低频推送更新，并在交易时段每 10 分钟本地沉淀完整盘中分时轨迹至 SQLite WAL 主库，配套不可变原始归档与 GFS 滚动快照备份。
 4. **单股 K 线与日成交量**
    - 成交量与 K 线共用日期、缩放窗口和十字准星，收盘价不低于开盘价为红色，否则为绿色。悬停或轻触查看当日股数；多股、板块词及相对收益模式不绘制量柱。
-   - `series.volume_shares` 按 `series.dates` 对齐，单位为股。腾讯日线第六列 A 股为手（×100，存在整手舍入），港股为股；BaoStock 和已归一化的日行情直接使用股数。成交量不复权，缺失保留 `null`，不以成交额推算。
+   - `series.volume_shares` 按 `series.dates` 对齐，单位为股。新浪 A 股、腾讯港股和 BaoStock 均直接用股数。仅腾讯 A 股的补缺数据为手（×100，存在整手舍入）。成交量不复权，缺失保留 `null`，不以成交额推算。
+
+## 防错与交易日口径
+
+- 每次日线同步整批抓取 10 个标的的原始行情（内地新浪、港股腾讯）及按日期生效的新浪前复权因子。`close` 为原始价格，`adj_close` 为前复权价，`open/high/low/qfq_close` 为同口径前复权 K 线；日涨跌由相邻前复权收盘价计算。指数不复权。不再混用腾讯后复权价格和 BaoStock 原价。
+- 20D 超额 = `(股票期末/期初)/(基准期末/期初) - 1`，从双方都有数据的最近 21 个收盘点取 20 个区间。板块为养殖 ETF 159865，沪深 300 单列。港股收益按港元计算，不含汇兑收益；北京时间 15:15 港股未收盘，剔除未完成日 K。报价、静态收益区间、来源水位和综合热度观察日分别显示，实时刷新只影响报价和估值。
+- PB、市值及头均 EV 用页面披露的财报底表重算，不混用实时接口的其他季报口径；港元按标注日期的 HKD/CNY 折算。无可靠汇率拒绝导出。东财按同一观测日的名次和市场池配对，不前填名次；抖音全零端点保留原始响应并隔离，水位只看有效 `hot_index`。少于两源时不输出综合分，热度卡片优先使用最近完整观察日。
+- 入库前校验 OHLC、时间、价格连续性、交易日完整性、成交量单位及腾讯独立收盘报价；任一日线源失败则整批不覆盖，错误见 `meta_sync_log` 和 systemd 日志。导出前重算收益、热度、估值等一致性约束。定时发布只接受干净且与远端对齐的 `main`，提交前再查摘要和内容；浏览器核验 SHA-256 和超额，非法或过期实时报价退回标明日期的静态值。
+
+## 无付费重建与验收
+
+先在独占采集锁下用 SQLite 在线备份创建独立副本，保留原始库与归档；不要直接复制正在写入的 WAL 数据库文件。以下命令只对副本运行，不推送。`rebuild-market` 仅请求免费行情和因子，`compute-export` 和 `verify-export` 离线。
+
+```bash
+python3 scripts/pig_heat_v2.py rebuild-market --data-dir "$DB_COPY_ROOT" --export-dir "$CHECK_OUTPUT"
+python3 scripts/pig_heat_v2.py compute-export --data-dir "$DB_COPY_ROOT" --export-dir "$CHECK_OUTPUT"
+python3 scripts/pig_heat_v2.py verify-export --export-dir "$CHECK_OUTPUT"
+python3 scripts/pig_heat_v2.py backup --data-dir "$DB_COPY_ROOT" --verify-restore
+```
 
 ## 成交量补录与验证
 
@@ -23,7 +41,7 @@
 
 ```bash
 python3 scripts/pig_heat_v2.py sync-volume --data-dir "$DB_COPY_ROOT" --export-dir "$CHECK_OUTPUT" --baostock-dir "$BAOSTOCK_DAILY_DIR"
-python3 -m pytest -q scripts/test_pig_heat_v2.py
+python3 -m pytest -q scripts
 python3 scripts/check_volume_ui.py "$CHECK_OUTPUT"  # 需要 Playwright 和 Chromium
 ```
 
