@@ -1,16 +1,16 @@
 {
   "schema_version": "2.0",
   "algo_version": "v2.0",
-  "published_at": "2026-12-16T15:15:22+08:00",
-  "published_display": "2026-12-16 15:15 CST",
+  "published_at": "2026-12-17T09:16:43+08:00",
+  "published_display": "2026-12-17 09:16 CST",
   "data_file": "heat-v2.json",
-  "sha256": "ffa072316a43594811a98dafe9c47455f327f8943bd7e6c6d7494ef1ad53ac43",
-  "short_hash": "ffa072316a43",
-  "bytes": 485964,
+  "sha256": "31d2d0d7e1e66669fd0417342ee70bab2a3c48d8602bfbf1adaddc0923a8c5a9",
+  "short_hash": "31d2d0d7e1e6",
+  "bytes": 484405,
   "watermarks": {
     "xhs_pgy": "2026-12-15",
-    "douyin_idx": "2026-12-15",
-    "em_rank": "2026-12-15",
+    "douyin_idx": "2026-12-16",
+    "em_rank": "2026-12-16",
     "market_daily": "2026-12-16",
     "market_intraday": "2026-12-16 15:10 CST"
   },
