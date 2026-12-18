@@ -512,7 +512,7 @@
     line-height: 1.55;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
     min-width: 225px;
-    max-width: 380px;
+    max-width: min(380px, calc(100% - 16px));
     display: none;
   }
   .tt-head { font-weight: 700; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.14); display: flex; justify-content: space-between; gap: 8px; }
@@ -665,7 +665,7 @@
   <!-- ==================== 第 2 屏：双轨交互主图 + 7 企分级全景表 ==================== -->
   <h2>
     <span id="chartTitle">热度 × 行情双轨对照</span>
-    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
+    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线、日成交量与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
   </h2>
 
   <div class="chart-card">
@@ -748,7 +748,7 @@
           <tr>
             <th>标的 / 一句话定位</th>
             <th class="n sortable" data-sort="px">最新价 / 涨跌</th>
-            <th class="n sortable" data-sort="rs20">20D 对板块超额</th>
+            <th class="n sortable" data-sort="rs20" title="共同交易日，前复权价格比值相对养殖ETF 159865 的变化；不含盘中行情">20D 对板块超额</th>
             <th class="n sortable" data-sort="score" title="仅在同源覆盖组内排序">综合热度分 (σ)</th>
             <th>来源覆盖</th>
             <th class="n sortable" data-sort="emPct">东财人气 (市场分位)</th>
@@ -773,7 +773,7 @@
           <tr>
             <th>公司</th>
             <th class="n">实时市值(亿RMB)</th>
-            <th class="n">实时 PB (历史中位)</th>
+            <th class="n">底表 PB (历史中位)</th>
             <th class="n">资产负债率</th>
             <th class="n">年化出栏(万头)</th>
             <th class="n">头均市值(元)</th>
@@ -860,7 +860,7 @@
     manifest: null,
     data: null,
     liveQuotes: {},
-    hkdCny: 0.8531,
+    hkdCny: null,
     rtLabel: "静态基线",
     selectedIds: ["001201.SZ"],
     heatView: "composite", // composite | xhs | douyin | em | split3
@@ -896,7 +896,7 @@
   const fmt = (v, d = 2) => (v == null || !Number.isFinite(v)) ? "—" : Number(v).toLocaleString("zh-CN", { minimumFractionDigits: d, maximumFractionDigits: d });
   const fmtSigned = (v, d = 2, suf = "%") => (v == null || !Number.isFinite(v)) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${suf}`;
   const chgCls = v => (v == null || !Number.isFinite(v) || Math.abs(v) < 1e-9) ? "flat" : (v > 0 ? "up" : "down");
-  const wd = iso => { const d = new Date(iso + "T00:00:00+08:00"); return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getDay()]; };
+  const wd = iso => { const d = new Date(iso + "T00:00:00Z"); return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getUTCDay()]; };
   const sigmaColor = h => h == null ? "var(--faint)" : h >= 2.0 ? "var(--up)" : h >= 1.0 ? "var(--warn)" : h <= -1.0 ? "var(--cool)" : "var(--muted)";
   const sigmaBadgeCls = h => h == null ? "b-flat" : h >= 1.5 ? "b-hot" : h <= -1.0 ? "b-cool" : "b-flat";
 
@@ -930,31 +930,29 @@
       if (eq < 0 || !line.includes("~")) continue;
       const code = line.slice(0, eq).replace(/^v_/, "").trim();
       const parts = line.slice(eq + 1).trim().replace(/^"/, "").replace(/";?$/, "").split("~");
-      if (parts.length < 5) continue;
+      if (parts.length < 6 || code.slice(2) !== parts[2] || !state.manifest.realtime_config.symbols.includes(code)) continue;
+      const stamp = (parts[code.startsWith("wh") ? 5 : 30] || "").replace(/[-/ :]/g, "");
+      if (!/^\d{14}$/.test(stamp)) continue;
+      const day = `${stamp.slice(0,4)}-${stamp.slice(4,6)}-${stamp.slice(6,8)}`;
+      const time = `${stamp.slice(8,10)}:${stamp.slice(10,12)}`;
+      const age = Date.now() - Date.parse(`${day}T${time}:${stamp.slice(12)}+08:00`);
+      if (!Number.isFinite(age) || age < -120000 || age > 12 * 86400000) continue;
       if (code.startsWith("wh")) {
-        const px = parseFloat(parts[3]);
-        if (Number.isFinite(px) && px > 0) out[code] = { price: px };
+        const px = Number(parts[3]);
+        if (px > .5 && px < 1.5 && day >= state.data.meta.hkd_cny_date && age < 4 * 86400000)
+          out[code] = { price: px, day, time };
         continue;
       }
       const isHk = code.startsWith("hk");
-      const price = parseFloat(parts[3]);
-      const prev = parseFloat(parts[4]);
-      const pct = parseFloat(parts[32]);
-      const pe = parseFloat(parts[39]);
-      const mcap = parseFloat(parts[45]);
-      const pb = (!isHk && !code.startsWith("sh000") && !code.startsWith("sz159")) ? parseFloat(parts[46]) : NaN;
-      if (Number.isFinite(price) && price > 0) {
-        out[code] = {
-          name: parts[1],
-          price,
-          prevClose: Number.isFinite(prev) ? prev : null,
-          pct: Number.isFinite(pct) ? pct : null,
-          pe: Number.isFinite(pe) && pe > 0 ? pe : null,
-          mcapLocalYi: Number.isFinite(mcap) && mcap > 0 ? mcap : null,
-          pb: Number.isFinite(pb) && pb > 0 ? pb : null,
-          timeStr: parts[30] || "",
-        };
-      }
+      const price = Number(parts[3]), prev = Number(parts[4]), pct = Number(parts[32]);
+      const base = state.data.entities.find(e => e.tx_quote_code === code)?.latest;
+      const benchmark = Object.values(state.data.benchmarks).find(b => b.tx_code === code);
+      const baselineDay = base?.price_date ?? benchmark?.latest_date;
+      const baselinePrice = base?.close ?? benchmark?.latest_close;
+      if (!baselineDay || day < baselineDay || (day === baselineDay && Math.abs(price - baselinePrice) > .006)) continue;
+      if (isCnTradingWindow() && age > 35 * 60000) continue;
+      if (price > 0 && prev > 0 && parts[32]?.trim() && Math.abs(pct) < (isHk ? 60 : 15) &&
+          Math.abs((price / prev - 1) * 100 - pct) < .03) out[code] = { price, pct, day, time };
     }
     return out;
   }
@@ -974,19 +972,17 @@
       const buf = await res.arrayBuffer();
       const txt = new TextDecoder("gbk").decode(buf);
       const parsed = parseTencentText(txt);
-      if (Object.keys(parsed).length > 0) {
+      if (Object.keys(parsed).some(k => !k.startsWith("wh"))) {
         state.liveQuotes = parsed;
-        if (parsed.whHKDCNY && parsed.whHKDCNY.price) state.hkdCny = parsed.whHKDCNY.price;
-        const hhmm = new Intl.DateTimeFormat("zh-CN", {
-          timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false
-        }).format(new Date());
-        const liveTag = isCnTradingWindow() ? "盘中实时 · 每10m刷新" : "腾讯最新收盘快照";
-        state.rtLabel = `${liveTag} (${hhmm} CST)`;
+        state.hkdCny = parsed.whHKDCNY?.price ?? state.data.meta.hkd_cny_rate;
+        state.rtLabel = "腾讯行情 · 按行标时";
         renderAll();
-      }
+      } else throw new Error("No verified prices");
     } catch (e) {
-      if (manual) state.rtLabel = "直连受限，使用静态基线";
-      document.getElementById("rtStatus").textContent = "行情：" + state.rtLabel;
+      state.liveQuotes = {};
+      state.hkdCny = state.data.meta.hkd_cny_rate;
+      state.rtLabel = "实时不可用 · 静态收盘";
+      renderAll();
     } finally {
       clearTimeout(timer);
       btn.disabled = false;
@@ -1007,16 +1003,17 @@
     let mcapHead = v ? v.mcap_per_head_yuan : null;
     let evHead = v ? v.ev_per_head_yuan : null;
     if (v && px != null) {
-      const bvps = v.bvps_local || (v.bvps_cny ? v.bvps_cny / fx : null);
-      pb = (q && q.pb) ? q.pb : (bvps ? px / bvps : pb);
-      mcapCny = (q && q.mcapLocalYi) ? q.mcapLocalYi * fx : (v.total_shares_yi ? px * v.total_shares_yi * fx : mcapCny);
+      const bvps = v.bvps_cny ? v.bvps_cny / fx : v.bvps_local;
+      pb = bvps ? px / bvps : null;
+      mcapCny = px * v.total_shares_yi * fx;
       evCny = (mcapCny != null && v.net_debt_yi != null) ? mcapCny + v.net_debt_yi : evCny;
       if (v.run_rate_heads_wan) {
         mcapHead = mcapCny != null ? mcapCny * 1e4 / v.run_rate_heads_wan : null;
         evHead = evCny != null ? evCny * 1e4 / v.run_rate_heads_wan : null;
       }
     }
-    return { px, pct, isLive, fx, pb, mcapCny, evCny, mcapHead, evHead };
+    const quoteAt = q ? `${q.day} ${q.time}` : `${ent.latest.price_date} 收盘`;
+    return { px, pct, isLive, quoteAt, fx, pb, mcapCny, evCny, mcapHead, evHead };
   }
 
   function getBenchLive(key) {
@@ -1026,6 +1023,7 @@
       ...b,
       px: q ? q.price : b.latest_close,
       pct1d: q ? q.pct : b.pct_1d,
+      quoteAt: q ? `${q.day.slice(5)} ${q.time}` : `${b.latest_date.slice(5)} 收盘`,
     };
   }
 
@@ -1052,12 +1050,12 @@
       { k: "em_rank", n: "东财" },
     ].map(x => {
       const info = ss[x.k] || {};
-      const ok = info.status === "ok";
-      return `<span class="src-pill"><span class="dot ${ok ? "ok" : "off"}"></span>${x.n} <b>${esc((info.latest_date || "—").slice(5))}</b></span>`;
+      const ok = info.status === "ok" && Date.now() - Date.parse(`${info.latest_date}T00:00:00+08:00`) < 3 * 86400000;
+      return `<span class="src-pill"><span class="dot ${ok ? "ok" : "off"}"></span>${x.n} <b>${esc((info.latest_date || "—").slice(5))}${ok ? "" : " · 延迟/缺失"}</b></span>`;
     }).join("") + `<span class="src-pill"><span class="dot ${Object.keys(state.liveQuotes).length ? "live" : "warn"}"></span>${esc(state.rtLabel)}</span>`;
 
     document.getElementById("thesisText").innerHTML = `<b>主线</b>：${esc(state.data.meta.headline_thesis)}`;
-    document.getElementById("rtStatus").textContent = `热度截至 ${state.data.meta.sources_status.xhs_pgy.latest_date || "—"} · HKD/CNY ${state.hkdCny.toFixed(4)}`;
+    document.getElementById("rtStatus").textContent = `日线 ${state.data.meta.market_date} · 前复权 · 板块 159865 · HKD/CNY ${state.hkdCny.toFixed(4)} (${state.liveQuotes.whHKDCNY?.day || state.data.meta.hkd_cny_date}) · 北京时间`;
 
     const benchCards = ["sse", "hs300", "hog_sector"].map(k => {
       const b = getBenchLive(k);
@@ -1065,6 +1063,7 @@
       const col = (b.pct1d || 0) >= 0 ? "var(--up)" : "var(--down)";
       return `<div class="pulse-card" title="${esc(b.basis_note)}">
         <div class="pulse-top"><span>${esc(b.name)}</span><span class="mono">${esc(b.tx_code)}</span></div>
+        <div class="small muted">${esc(b.quoteAt)} · 区间至 ${b.latest_date.slice(5)}</div>
         <div class="pulse-mid">
           <span class="pulse-val num">${fmt(b.px, k === "hog_sector" ? 3 : 2)}</span>
           <span class="num ${chgCls(b.pct1d)}" style="font-weight:700;">${fmtSigned(b.pct1d)}</span>
@@ -1117,12 +1116,12 @@
       if (e.entity_id === "001201.SZ") {
         const upTo25 = m.pb ? ((2.5 / m.pb - 1) * 100) : null;
         footHtml = `
-          <span>实时 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
+          <span>${v.report_period} 底表 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
           <span>若修复至 2.5x PB：<b class="${chgCls(upTo25)}">${fmtSigned(upTo25, 1)}</b> <a href="#valuationSection" onclick="event.stopPropagation();">小沙盘调参 ↓</a></span>
         `;
       } else {
         footHtml = `
-          <span>实时 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
+          <span>${v.report_period} 底表 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
           <span>完全成本 <b>${fmt(v.cost_latest_kg, 1)}</b> 元/kg · 总市值 <b>${fmt(m.mcapCny, 0)}</b> 亿</span>
         `;
       }
@@ -1141,6 +1140,7 @@
           <div class="hero-price num">
             <div class="hero-px">¥${fmt(m.px, 2)}</div>
             <div class="hero-chg ${chgCls(m.pct)}">${fmtSigned(m.pct)}</div>
+            <div class="small muted">${esc(m.quoteAt)} · 热度 ${l.heat_date || "—"}</div>
           </div>
         </div>
 
@@ -1162,12 +1162,12 @@
               <span style="min-width:46px;text-align:right;">${e.source_mask.douyin ? fmtSigned(l.dy_z, 2, "σ") : "—"}</span>
             </div>
             <div class="src-row">
-              <span>东财 <b>第${l.em_rank || "—"}名</b> <span class="faint small">${emPctStr}</span></span>
+              <span>东财 ${l.heat_date?.slice(5) || "—"} <b>第${l.em_rank || "—"}名</b> <span class="faint small">${emPctStr}</span></span>
               <div class="src-bar-bg"><div class="src-bar-fill" style="width:${barW(l.em_z)}%;background:var(--c-em);"></div></div>
               <span style="min-width:46px;text-align:right;">${fmtSigned(l.em_z, 2, "σ")}</span>
             </div>
             <div class="src-row" style="margin-top:4px;padding-top:5px;border-top:1px dashed var(--hair);">
-              <span class="muted">20D 相对超额</span>
+              <span class="muted">20D 相对超额 · 至 ${l.rs_end || "—"}</span>
               <span>对板块 <b class="${chgCls(l.rs_20d_sector)}">${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}</b> · 对沪深300 <b class="${chgCls(l.rs_20d_hs300)}">${fmtSigned(l.rs_20d_hs300 != null ? l.rs_20d_hs300 * 100 : null, 1)}</b></span>
             </div>
           </div>
@@ -1408,6 +1408,7 @@
   }
 
   function renderDualChart() {
+    chartGeo?.hideCross();
     const selEnts = getSelectedEntities();
     const isMulti = selEnts.length >= 2;
     const ent = selEnts[0];
@@ -1444,7 +1445,11 @@
     const [s0, s1] = ensureViewRange(totalN);
     const dates = allDates.slice(s0, s1);
     const n = dates.length;
-    const isTd = state.data.benchmarks.is_trading_day.slice(s0, s1);
+    const showVolume = effectiveMktMode === "kline";
+    const qfqCloseAll = ent.series.qfq_close || ent.series.close || [];
+    const qfqCloseArr = qfqCloseAll.slice(s0, s1);
+    // Use the selected stock's own calendar: HK and mainland trading days differ.
+    const isTd = showVolume ? qfqCloseArr.map(Number.isFinite) : state.data.benchmarks.is_trading_day.slice(s0, s1);
     document.getElementById("rangeBadge").textContent = `${dates[0]} ~ ${dates[n - 1]} · ${n}天`;
 
     // Benchmarks slice
@@ -1513,8 +1518,9 @@
     const openArr = (ent.series.open || []).slice(s0, s1);
     const highArr = (ent.series.high || []).slice(s0, s1);
     const lowArr = (ent.series.low || []).slice(s0, s1);
-    const qfqCloseAll = ent.series.qfq_close || ent.series.close || [];
-    const qfqCloseArr = qfqCloseAll.slice(s0, s1);
+    const volumes = showVolume && ent.series.volume_shares?.length === totalN
+      ? ent.series.volume_shares.slice(s0, s1).map((v, i) => isTd[i] && Number.isSafeInteger(v) && v >= 0 ? v : null)
+      : [];
     const pctDayArr = (ent.series.pct_chg || []).slice(s0, s1);
     const ma5Arr = computeTradingMA(qfqCloseAll, 5).slice(s0, s1);
     const ma20Arr = computeTradingMA(qfqCloseAll, 20).slice(s0, s1);
@@ -1581,10 +1587,14 @@
     emptyBar.querySelectorAll("[data-snap-start]").forEach(b => b.addEventListener("click", () => setViewRange(Number(b.dataset.snapStart), totalN - 1, totalN, true)));
 
     // Geometry
-    const W = 1060, H = 452;
+    const narrow = showVolume && window.matchMedia("(max-width: 640px)").matches;
+    const W = narrow ? 600 : 1060;
     const padL = 62, padR = 26;
     const plotW = W - padL - padR;
     const topT = 18, topH = 176, gap = 28, botT = topT + topH + gap, botH = 198;
+    const volT = botT + botH + 32, volH = 94;
+    const plotBottom = showVolume ? volT + volH : botT + botH;
+    const H = plotBottom + 32;
     const xOf = i => padL + (i / Math.max(n - 1, 1)) * plotW;
 
     const buildPath = (arr, yFn, breakOnNull = false) => {
@@ -1622,6 +1632,7 @@
         const w = Math.min(W - padR, xOf(i) + step * 0.5) - x0;
         wkBands += `<rect x="${x0.toFixed(1)}" y="${topT}" width="${Math.max(1, w).toFixed(1)}" height="${topH}" fill="var(--weekend)"/>`;
         wkBands += `<rect x="${x0.toFixed(1)}" y="${botT}" width="${Math.max(1, w).toFixed(1)}" height="${botH}" fill="var(--weekend)"/>`;
+        if (showVolume) wkBands += `<rect x="${x0.toFixed(1)}" y="${volT}" width="${w.toFixed(1)}" height="${volH}" fill="var(--weekend)"/>`;
       }
     }
 
@@ -1900,11 +1911,12 @@
 
     // ==================== LOWER TRACK (Single K-line OR Multi-Entity Cumulative % / Excess RS) ====================
     let botGrids = "", botMarks = "", botTitle = "", botLegend = "";
+    let volumeMarks = "";
     let yBotForCross = () => null;
     let botDotColor = "var(--c-stock)";
     let activeLines = [];
 
-    if (!isMulti && effectiveMktMode === "kline") {
+    if (showVolume) {
       const ccy = ent.currency === "HKD" ? "HK$" : "¥";
       botTitle = `下轨 · ${ent.name} 前复权 K 线图 (${ccy}) · 红涨绿跌`;
       botLegend = `
@@ -1930,7 +1942,22 @@
         botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${pv.toFixed(2)}</text>`;
       }
 
-      const cw = Math.max(2.2, Math.min(12, plotW / Math.max(n, 1) * 0.72));
+      const validVolumes = volumes.filter(Number.isFinite);
+      const maxVolume = Math.max(0, ...validVolumes);
+      const lastCandle = isTd.lastIndexOf(true);
+      const label = validVolumes.length
+        ? `${dates[lastCandle]} · ${volumes[lastCandle] == null ? "—" : fmtCompact(volumes[lastCandle]) + "股"}`
+        : "当前区间暂无数据";
+      botLegend += `<span class="legend-item">日成交量 · ${esc(label)}</span>`;
+      volumeMarks = `<text x="${padL + 4}" y="${volT - 10}" font-size="${narrow ? 17 : 11}" font-weight="600" fill="var(--muted)">日成交量（股）</text>`;
+      for (const fraction of maxVolume > 0 ? [0, 0.5, 1] : [0]) {
+        const y = plotBottom - volH * fraction;
+        volumeMarks += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--hair)"/>`;
+        if (validVolumes.length) {
+          volumeMarks += `<text x="${padL - 7}" y="${y + 4}" text-anchor="end" font-size="${narrow ? 13 : 10.5}" fill="var(--muted)">${fraction === 0 ? "0" : fmtCompact(maxVolume * fraction)}</text>`;
+        }
+      }
+      const cw = Math.min(12, plotW / Math.max(n, 1) * 0.72);
       for (let i = 0; i < n; i++) {
         const o = openArr[i], h = highArr[i], l = lowArr[i], c = qfqCloseArr[i];
         if (o == null || h == null || l == null || c == null) continue;
@@ -1942,6 +1969,10 @@
         const bodyH = Math.max(1.2, Math.abs(yc - yo));
         botMarks += `<line x1="${x.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${x.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1.2"/>`;
         botMarks += `<rect x="${(x - cw / 2).toFixed(1)}" y="${bodyY.toFixed(1)}" width="${cw.toFixed(1)}" height="${bodyH.toFixed(1)}" fill="${isUp ? "var(--bg)" : col}" stroke="${col}" stroke-width="1.25"/>`;
+        if (volumes[i] > 0) {
+          const height = volH * volumes[i] / maxVolume;
+          volumeMarks += `<rect data-date="${esc(dates[i])}" x="${(x - cw / 2).toFixed(1)}" y="${(plotBottom - height).toFixed(1)}" width="${cw.toFixed(1)}" height="${height.toFixed(1)}" fill="${col}"/>`;
+        }
       }
       if (state.showMa) {
         botMarks += `<path d="${buildPath(ma5Arr, yBot, false)}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9"/>`;
@@ -2007,11 +2038,11 @@
     }
 
     // X ticks
-    const xCount = Math.min(8, n);
+    const xCount = Math.min(narrow ? 5 : 8, n);
     let xTicks = "";
     for (let t = 0; t < xCount; t++) {
       const i = Math.round(t * (n - 1) / Math.max(xCount - 1, 1));
-      xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${dates[i].slice(5)}</text>`;
+      xTicks += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="${narrow ? 16 : 11}" fill="var(--muted)">${dates[i].slice(5)}</text>`;
     }
 
     const legEl = document.getElementById("chartLegend");
@@ -2033,11 +2064,12 @@
         ${topMarks}
         ${evMarks}
         ${botMarks}
+        ${showVolume ? `<g id="dailyVolume">${volumeMarks}</g>` : ""}
         ${xTicks}
-        <line id="dualCross" x1="0" y1="${topT}" x2="0" y2="${botT + botH}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
+        <line id="dualCross" x1="0" y1="${topT}" x2="0" y2="${plotBottom}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>
         <circle id="crossDotTop" r="4.2" fill="${topDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
         <circle id="crossDotBot" r="4.2" fill="${botDotColor}" stroke="var(--bg)" stroke-width="1.5" visibility="hidden"/>
-        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${botT + botH - topT}" fill="transparent" style="cursor:grab;"/>
+        <rect id="dualHit" x="${padL}" y="${topT}" width="${plotW}" height="${plotBottom - topT}" fill="transparent" style="cursor:grab;"/>
       </svg>
     `;
 
@@ -2135,18 +2167,19 @@
               mktHtml = `
                 <div class="tt-row"><span>开 / 收 (${ccy})</span><b>${fmt(openArr[idx], 2)} / ${fmt(qfqCloseArr[idx], 2)}</b></div>
                 <div class="tt-row"><span>高 / 低</span><span>${fmt(highArr[idx], 2)} / ${fmt(lowArr[idx], 2)}</span></div>
+                <div class="tt-row"><span>日成交量</span><b>${volumes[idx] == null ? "—" : fmt(volumes[idx], 0) + " 股"}</b></div>
                 <div class="tt-row"><span>日涨跌幅</span><b style="color:${pctDayArr[idx] > 0 ? "#fca5a5" : pctDayArr[idx] < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(pctDayArr[idx], 2)}</b></div>
                 ${state.showMa && (ma5Arr[idx] != null || ma20Arr[idx] != null) ? `<div class="tt-row"><span>MA5 / MA20</span><span>${fmt(ma5Arr[idx], 2)} / ${fmt(ma20Arr[idx], 2)}</span></div>` : ""}
               `;
             } else {
-              mktHtml = `<div class="tt-row"><span>行情</span><span>休市日（无 K 线）</span></div>`;
+              mktHtml = `<div class="tt-row"><span>行情</span><span>无 K 线</span></div><div class="tt-row"><span>日成交量</span><span>—</span></div>`;
             }
           } else {
             mktHtml = activeLines.map(l => `<div class="tt-row"><span>${esc(l.label)}</span><b>${fmtSigned(l.arr[idx], 2)}</b></div>`).join("");
           }
 
           tip.innerHTML = `
-            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
+            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] || showVolume ? "" : " · 休市"}）</span><span>覆盖 ${covPct}</span></div>
             ${heatHtml}
             <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
             ${mktHtml}
@@ -2209,11 +2242,14 @@
   function bindChartInteractions() {
     const chartWrap = document.getElementById("dualChartWrap");
     const navWrap = document.getElementById("navChartWrap");
+    window.matchMedia("(max-width: 640px)").addEventListener("change", () => {
+      if (chartGeo) scheduleChartRedraw();
+    });
 
     // 1) Main chart: hover crosshair + mouse drag pan + wheel cursor-centered zoom + mobile touch pan/pinch
     let panDrag = null;
     chartWrap.addEventListener("pointerdown", e => {
-      if (!chartGeo || e.button !== 0) return;
+      if (!chartGeo || e.button !== 0 || e.pointerType === "touch") return;
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
@@ -2232,7 +2268,7 @@
       if (hit) hit.style.cursor = "grabbing";
     });
     chartWrap.addEventListener("pointermove", e => {
-      if (!chartGeo) return;
+      if (!chartGeo || e.pointerType === "touch") return;
       if (panDrag) {
         const dx = e.clientX - panDrag.startX;
         if (Math.abs(dx) > 3) panDrag.moved = true;
@@ -2244,14 +2280,17 @@
         }
         return;
       }
+      showAtX(e.clientX);
+    });
+    function showAtX(clientX) {
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
-      const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
+      const relX = (clientX - rect.left) / rect.width * chartGeo.W;
       if (relX < chartGeo.padL || relX > chartGeo.W - chartGeo.padR) { chartGeo.hideCross(); return; }
       const idx = Math.max(0, Math.min(chartGeo.n - 1, Math.round((relX - chartGeo.padL) / chartGeo.plotW * (chartGeo.n - 1))));
-      chartGeo.showAtIndex(idx, e.clientX);
-    });
+      chartGeo.showAtIndex(idx, clientX);
+    }
     const endPan = () => {
       panDrag = null;
       const hit = document.getElementById("dualHit");
@@ -2259,7 +2298,10 @@
     };
     chartWrap.addEventListener("pointerup", endPan);
     chartWrap.addEventListener("pointercancel", endPan);
-    chartWrap.addEventListener("pointerleave", () => { if (!panDrag && chartGeo) chartGeo.hideCross(); });
+    chartWrap.addEventListener("pointerleave", e => { if (e.pointerType !== "touch" && !panDrag) chartGeo?.hideCross(); });
+    document.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch" && !chartWrap.contains(e.target)) chartGeo?.hideCross();
+    });
 
     // Cursor-centered mouse wheel zoom (60fps)
     chartWrap.addEventListener("wheel", e => {
@@ -2284,6 +2326,7 @@
     let touchState = null;
     chartWrap.addEventListener("touchstart", e => {
       if (!chartGeo) return;
+      chartGeo.hideCross();
       if (e.touches.length === 2) {
         const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
         touchState = { mode: "pinch", dist, origS0: state.viewStart, origE0: state.viewEnd, span: state.viewEnd - state.viewStart + 1 };
@@ -2322,7 +2365,14 @@
         }
       }
     }, { passive: false });
-    chartWrap.addEventListener("touchend", () => { touchState = null; }, { passive: true });
+    chartWrap.addEventListener("touchend", e => {
+      if (touchState?.mode === "pan" && !touchState.lockedHoriz && !e.touches.length) {
+        const { clientX, clientY } = e.changedTouches[0];
+        if (Math.hypot(clientX - touchState.startX, clientY - touchState.startY) < 8) showAtX(clientX);
+      }
+      touchState = null;
+    }, { passive: true });
+    chartWrap.addEventListener("touchcancel", () => { touchState = null; }, { passive: true });
 
     // 2) Bottom Navigator / Brush: left handle resize, right handle resize, center body pan, track click, dblclick reset
     let navDrag = null;
@@ -2427,16 +2477,19 @@
         <td class="n">
           <b>${ccy}${fmt(m.px, 2)}</b>
           <div class="small ${chgCls(m.pct)}">${fmtSigned(m.pct)}</div>
+          <div class="small muted">${esc(m.quoteAt.slice(5))}</div>
         </td>
-        <td class="n ${chgCls(l.rs_20d_sector)}"><b>${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}</b></td>
+        <td class="n ${chgCls(l.rs_20d_sector)}"><b>${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}</b>
+          <div class="small muted">${l.rs_start.slice(5)} → ${l.rs_end.slice(5)}</div></td>
         <td class="n">
           <b>${fmt(l.score, 0)}</b>
+          <div class="small muted">${l.heat_date?.slice(5) || "—"}</div>
           <span class="badge ${sigmaBadgeCls(l.h_sigma)}">${fmtSigned(l.h_sigma, 2, "σ")}</span>
         </td>
         <td><span class="badge ${isFull ? "b-full" : "b-part"}">${esc(e.coverage_badge)}</span></td>
         <td class="n">
           <span class="faint small">${poolLbl}</span> <b>#${l.em_rank || "—"}</b>
-          <div class="small faint">${pctStr}</div>
+          <div class="small faint">${l.heat_date?.slice(5) || "—"} · ${pctStr}</div>
         </td>
         <td>${sparkSvg(e.series.score.slice(-30), sigmaColor(l.h_sigma), 84, 22)}</td>
       </tr>`;
@@ -2557,7 +2610,7 @@
   }
 
   function downloadCsv() {
-    const headers = ["代码", "名称", "分级", "来源覆盖", "热度日期", "综合热度分", "综合H(sigma)", "小红书指数", "小红书sigma", "抖音指数", "抖音sigma", "东财排名", "东财池容量", "最新价", "日涨跌(%)", "20D对板块超额(%)", "实时PB", "总市值(亿RMB)"];
+    const headers = ["代码", "名称", "分级", "来源覆盖", "热度日期", "综合热度分", "综合H(sigma)", "小红书指数", "小红书sigma", "抖音指数", "抖音sigma", "东财排名", "东财池容量", "最新价", "日涨跌(%)", "20D对板块超额(%)", "底表PB", "总市值(亿RMB)", "报价时间(北京时间)", "币种", "20D起日", "20D止日", "日线来源"];
     const rows = state.data.entities.map(e => {
       const m = getEntityLiveMarket(e), l = e.latest;
       return [
@@ -2567,6 +2620,7 @@
         l.em_rank ?? "", l.em_pool_size ?? "", m.px ?? "", m.pct ?? "",
         l.rs_20d_sector != null ? (l.rs_20d_sector * 100).toFixed(2) : "",
         m.pb != null ? m.pb.toFixed(2) : "", m.mcapCny != null ? m.mcapCny.toFixed(2) : "",
+        m.quoteAt, e.currency, l.rs_start ?? "", l.rs_end ?? "", l.price_source,
       ];
     });
     const csv = [headers, ...rows].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n");
@@ -2726,8 +2780,28 @@
       state.manifest = await mRes.json();
       const dRes = await fetch(`./data/${state.manifest.data_file}?v=${state.manifest.short_hash || Date.now()}`);
       if (!dRes.ok) throw new Error("data HTTP " + dRes.status);
-      state.data = await dRes.json();
-      state.hkdCny = state.data.meta.hkd_cny_rate || 0.8531;
+      const bytes = await dRes.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const hash = Array.from(new Uint8Array(digest), v => v.toString(16).padStart(2, "0")).join("");
+      if (!dRes.ok || state.manifest.sha256 !== hash) throw new Error("数据版本不匹配，请稍后刷新");
+      const snapshot = JSON.parse(new TextDecoder().decode(bytes));
+      if (snapshot.meta.price_basis !== "qfq" || snapshot.meta.volume_unit !== "shares" ||
+          snapshot.benchmarks.hog_sector.symbol !== "sz.159865" ||
+          !(snapshot.meta.hkd_cny_rate > .5 && snapshot.meta.hkd_cny_rate < 1.5))
+        throw new Error("快照口径未通过校验");
+      for (const e of snapshot.entities.filter(e => e.entity_type === "stock")) {
+        const s = e.series, l = e.latest, b = snapshot.benchmarks.hog_sector.adj_close;
+        const common = s.dates.map((_, i) => i).filter(i => s.adj_close[i] > 0 && b[i] > 0);
+        const x = common.at(-21), y = common.at(-1);
+        const rs = (s.adj_close[y] / s.adj_close[x]) / (b[y] / b[x]) - 1;
+        if (!Number.isFinite(rs) || !Number.isFinite(l.rs_20d_sector) || Math.abs(rs - l.rs_20d_sector) > .0002 ||
+            s.dates[x] !== l.rs_start || s.dates[y] !== l.rs_end ||
+            s.adj_close.filter(v => v != null).some((v,i,a) => !(v > 0) ||
+              (i && Math.abs(v / a[i-1] - 1) >= (e.currency === "HKD" ? .6 : .15))))
+          throw new Error(`${e.name} 日线或超额校验失败`);
+      }
+      state.data = snapshot;
+      state.hkdCny = state.data.meta.hkd_cny_rate;
 
       const params = new URLSearchParams(window.location.search);
       const qId = params.get("id");

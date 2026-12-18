@@ -8,7 +8,7 @@ Features:
   * Xiaohongshu PGY (TikHub, $0.02/call, 91-day sliding history)
   * Douyin Index (TikHub, $0.003/batch, auto-batched <= 4 keywords/call)
   * EastMoney A-share (366d) & HK (120d) hot rank (free direct HTTP)
-  * Market daily klines (BaoStock local + Tencent fqkline fallback) & 10m intraday (Tencent qt.gtimg.cn)
+  * Validated raw bars + dated QFQ factors (Sina, Tencent HK) & 10m intraday (Tencent)
 - 4:4:2 Robust Composite Engine:
   * XHS geometric blend with automatic sparse fallback (e.g. Dekang HK)
   * Trading-day vs non-trading-day stratified 60-day robust z (zero lookahead)
@@ -34,7 +34,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Any
@@ -42,6 +41,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import requests
+
+import market_quality as quality
 
 CST = dt.timezone(dt.timedelta(hours=8))
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -58,6 +59,7 @@ EM_HK_HIS_URL = "https://emappdata.eastmoney.com/stockrank/getHisHkUsList"
 EM_HK_LATEST_URL = "https://emappdata.eastmoney.com/stockrank/getCurrentHkUsLatest"
 TX_QT_URL = "https://qt.gtimg.cn/q="
 TX_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TX_RAW_KLINE_URL = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline"
 
 EM_APP_ID = "appId01"
 EM_GLOBAL_ID = "786e4c21-70dc-435a-93bb-38"
@@ -276,6 +278,7 @@ CREATE TABLE IF NOT EXISTS fact_market_daily (
     adj_close       REAL NOT NULL,
     pct_chg         REAL,
     amount_yi       REAL,
+    volume_shares   INTEGER,
     pb_mrq          REAL,
     total_mcap_yi   REAL,
     fx_rate_cny     REAL NOT NULL DEFAULT 1.0,
@@ -303,7 +306,7 @@ CREATE INDEX IF NOT EXISTS idx_intraday_date ON fact_market_intraday(trade_date,
 """
 
 
-def open_db(db_path: Path) -> sqlite3.Connection:
+def open_db(db_path: Path, *, migrate: bool = True) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=30.0)
     conn.row_factory = sqlite3.Row
@@ -311,7 +314,10 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA synchronous = NORMAL;")
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.execute("PRAGMA busy_timeout = 10000;")
-    conn.executescript(SCHEMA_SQL)
+    if migrate:
+        conn.executescript(SCHEMA_SQL)
+        if "volume_shares" not in {row["name"] for row in conn.execute("PRAGMA table_info(fact_market_daily)")}:
+            conn.execute("ALTER TABLE fact_market_daily ADD COLUMN volume_shares INTEGER")
     return conn
 
 
@@ -453,6 +459,19 @@ def insert_heat_records(
     if not records:
         return 0, 0
     avail = available_at or fetched_at
+    settled_before = dt.datetime.fromisoformat(fetched_at).astimezone(CST).date()
+    pools = {(r["entity_id"], r["obs_date"]): _to_float(r.get("value"))
+             for r in records if r["source"] == "em_rank" and r["metric"] == "pool_size"}
+    ranks = {(r["entity_id"], r["obs_date"]): _to_float(r.get("value"))
+             for r in records if r["source"] == "em_rank" and r["metric"] == "rank"}
+    dy_days = {}
+    for r in records:
+        if r["source"] == "douyin_idx" and r["metric"] == "hot_index":
+            dy_days.setdefault(r["obs_date"], []).append(_to_float(r.get("value")))
+    # The last batch may contain only one keyword. Do not treat its zero
+    # endpoint as a confirmed collapse while the upstream index is settling.
+    suspect = {d for d, values in dy_days.items()
+               if not any(values) and (len(values) > 1 or d == max(dy_days))}
     non_null = sum(1 for r in records if r.get("value") is not None)
     is_quarantined_batch = quarantine_if_all_empty and non_null == 0
 
@@ -468,6 +487,19 @@ def insert_heat_records(
             note_text = r.get("note_text")
             schema_tag = r.get("schema_tag", "v2")
             qflag = "quarantined" if is_quarantined_batch else r.get("quality_flag", "ok" if val is not None else "missing")
+            try:
+                day = dt.date.fromisoformat(obs_date)
+                valid = day.isoformat() == obs_date and day < settled_before
+            except (ValueError, TypeError):
+                valid = False
+            if src == "em_rank":
+                pool = pools.get((ent_id, obs_date))
+                rank = ranks.get((ent_id, obs_date))
+                valid = valid and pool and pool.is_integer() and 500 < pool < 100000 and (
+                    rank and rank.is_integer() and 1 <= rank <= pool)
+            if not valid or val is None or not 0 <= val <= 1e12 or (
+                    src == "douyin_idx" and metric == "hot_index" and obs_date in suspect):
+                qflag = "quarantined"
 
             # Check existing identical hash (idempotent)
             dup = conn.execute(
@@ -531,6 +563,29 @@ def insert_heat_records(
             else:
                 written += 1
     return written, quarantined
+
+
+def quarantine_unsettled_heat(conn):
+    """Repair pre-gate all-zero dates in place without deleting any source versions."""
+    with conn:
+        invalid = conn.execute("""
+            SELECT id,entity_id,obs_date FROM fact_heat_daily
+            WHERE is_latest=1 AND source='douyin_idx' AND metric='hot_index' AND obs_date IN (
+                SELECT obs_date FROM fact_heat_daily
+                WHERE is_latest=1 AND source='douyin_idx' AND metric='hot_index'
+                GROUP BY obs_date HAVING COUNT(*)>=2 AND MAX(value)=0 AND MIN(value)=0)
+        """).fetchall()
+        for r in invalid:
+            conn.execute("UPDATE fact_heat_daily SET is_latest=0,quality_flag='quarantined' WHERE id=?", (r["id"],))
+            conn.execute("""
+                UPDATE fact_heat_daily SET is_latest=1 WHERE id=(
+                    SELECT id FROM fact_heat_daily WHERE source='douyin_idx' AND metric='hot_index'
+                    AND entity_id=? AND obs_date=? AND quality_flag='ok' AND value>0
+                    ORDER BY fetched_at DESC,id DESC LIMIT 1)
+            """, (r["entity_id"], r["obs_date"]))
+    if invalid:
+        print(f"[quality] quarantined {len(invalid)} all-zero Douyin points", file=sys.stderr)
+    return len(invalid)
 
 
 # ===================== Data Collectors =====================
@@ -647,7 +702,7 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
         )
         r_his.raise_for_status()
         his_json = r_his.json()
-        pool_size = 5660.0
+        pool_size = None
         try:
             r_lat = sess.post(
                 EM_A_LATEST_URL,
@@ -671,7 +726,7 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
         )
         r_his.raise_for_status()
         his_json = r_his.json()
-        pool_size = 2814.0
+        pool_size = None
         try:
             r_lat = sess.post(
                 EM_HK_LATEST_URL,
@@ -687,6 +742,7 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
         except Exception:
             pass
 
+    quality.check(pool_size and pool_size.is_integer(), f"{em_code}: missing rank pool")
     rows = his_json.get("data") or []
     today_iso = now_cst().strftime("%Y-%m-%d")
     recs: list[dict[str, Any]] = []
@@ -698,27 +754,44 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
             continue
         recs.append({"entity_id": ent["entity_id"], "source": "em_rank", "metric": "rank", "obs_date": obs_date, "value": rk})
         recs.append({"entity_id": ent["entity_id"], "source": "em_rank", "metric": "pool_size", "obs_date": obs_date, "value": pool_size})
+    quality.check(recs, f"{em_code}: empty rank history")
     return {"pool_size": pool_size, "data": rows}, recs
 
 
+def volume_shares(value: Any, multiplier: int = 1) -> int | None:
+    """BaoStock and Tencent HK report shares; Tencent A-share volume is in 100-share lots."""
+    if value is pd.NA or isinstance(value, bool):
+        return None
+    v = _to_float(value)
+    if v is None or v < 0:
+        return None
+    shares = v * multiplier
+    if shares > 2**53 - 1 or abs(shares - round(shares)) > 1e-6:
+        return None
+    return round(shares)
+
+
+def tx_volume_shares(code: str, value: Any) -> int | None:
+    if code.startswith("hk"):
+        return volume_shares(value)
+    if code.startswith(("sz", "sh")):
+        return volume_shares(value, 100)
+    return None
+
+
 def fetch_tx_daily_kline(sess: requests.Session, tx_code: str, n_days: int = 400) -> pd.DataFrame:
-    """Fetch daily kline (raw + qfq/hfq) from Tencent fqkline API for A-shares, HK, ETFs & indices."""
+    """Optional Tencent QFQ frame for volume backfills only. Never splice HFQ or raw bars."""
     def _pull(adj: str) -> list[list[Any]]:
         url = f"{TX_KLINE_URL}?param={tx_code},day,,,{n_days},{adj}"
         r = sess.get(url, timeout=15)
         r.raise_for_status()
         j = r.json()
         node = (j.get("data") or {}).get(tx_code) or {}
-        for k in (f"{adj}day", "day"):
-            if node.get(k):
-                return node[k]
-        return []
+        return node.get(f"{adj}day") or []
 
     raw_rows = _pull("qfq")
-    hfq_rows = _pull("hfq") if not tx_code.startswith(("sh000", "sz399")) else raw_rows
     if not raw_rows:
-        return pd.DataFrame()
-    hfq_map = {str(x[0])[:10]: _to_float(x[2]) for x in hfq_rows if len(x) >= 3}
+        raise ValueError(f"{tx_code}: missing QFQ bars")
 
     records = []
     prev_adj = None
@@ -726,25 +799,85 @@ def fetch_tx_daily_kline(sess: requests.Session, tx_code: str, n_days: int = 400
         if len(row) < 6:
             continue
         d = str(row[0])[:10]
-        o, c, h, l = _to_float(row[1]), _to_float(row[2]), _to_float(row[3]), _to_float(row[4])
-        vol = _to_float(row[5])
+        o, c, h, low = _to_float(row[1]), _to_float(row[2]), _to_float(row[3]), _to_float(row[4])
         if c is None or c <= 0:
             continue
-        adj_c = hfq_map.get(d) or c
+        adj_c = c
         pct = ((adj_c / prev_adj) - 1.0) * 100.0 if prev_adj and prev_adj > 0 else None
         prev_adj = adj_c
-        amt_yi = (vol * 100.0 * c / 1e8) if (vol is not None and not tx_code.startswith("hk")) else None
         records.append({
             "trade_date": d,
             "open": o,
             "high": h,
-            "low": l,
+            "low": low,
             "close": c,
             "adj_close": adj_c,
             "pct_chg": pct,
-            "amount_yi": amt_yi,
+            "amount_yi": None,
+            "volume_shares": tx_volume_shares(tx_code, row[5]),
         })
     return pd.DataFrame(records)
+
+
+def sync_stock_volumes(
+    conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None,
+    tx_frames: dict[str, pd.DataFrame] | None = None,
+) -> int:
+    """Only update volumes on existing stock candles, never create or reprice daily rows."""
+    sess = direct_session()
+    updated = 0
+    for ent in cfg["entities"]:
+        if ent["entity_type"] != "stock":
+            continue
+        sym, code = ent["symbol"], ent["tx_quote_code"]
+        volumes: dict[str, int] = {}
+        frame = (tx_frames or {}).get(sym)
+        has_daily = frame is not None and not frame.empty and {"trade_date", "volume_shares"} <= set(frame)
+        if has_daily:
+            # Normalized data (including Sina A-shares) is already in shares, never lots.
+            for d, value in zip(frame["trade_date"], frame["volume_shares"]):
+                vol = volume_shares(value)
+                if vol is not None:
+                    volumes[str(d)[:10]] = vol
+        else:
+            # A failed adjusted feed must not prevent backfilling existing candles.
+            if not conn.execute(
+                "SELECT 1 FROM fact_market_daily WHERE symbol=? AND volume_shares IS NULL LIMIT 1", (sym,)
+            ).fetchone():
+                continue
+            try:
+                resp = sess.get(TX_RAW_KLINE_URL, params={"param": f"{code},day,,,420,"}, timeout=15)
+                resp.raise_for_status()
+                for row in resp.json()["data"][code]["day"]:
+                    if not isinstance(row, list) or len(row) < 6:
+                        continue
+                    vol = tx_volume_shares(code, row[5])
+                    if vol is not None:
+                        volumes[str(row[0])[:10]] = vol
+            except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+                print(f"[volume] tx fetch error for {sym}: {exc}", file=sys.stderr)
+
+        # Prefer exact share counts where available (Tencent rounds A-share lots).
+        if baostock_dir and not code.startswith("hk"):
+            path = baostock_dir / f"{sym}.parquet"
+            if path.is_file():
+                try:
+                    bs = pd.read_parquet(path, columns=["date", "volume"])
+                    for d, value in zip(pd.to_datetime(bs["date"]).dt.strftime("%Y-%m-%d"), bs["volume"]):
+                        vol = volume_shares(value)
+                        if vol is not None and (d not in volumes or abs(vol - volumes[d]) <= 100):
+                            volumes[d] = vol
+                except (OSError, ValueError, TypeError, KeyError, ImportError) as exc:
+                    print(f"[volume] BaoStock read error for {sym}: {exc}", file=sys.stderr)
+
+        # Raw fallback / standalone backfill can never replace a verified observation.
+        with conn:
+            updated += conn.executemany(
+                """UPDATE fact_market_daily SET volume_shares=?
+                   WHERE symbol=? AND trade_date=? AND (volume_shares IS NULL OR (? AND volume_shares IS NOT ?))""",
+                ((vol, sym, day, has_daily, vol) for day, vol in volumes.items()),
+            ).rowcount
+    return updated
 
 
 def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, dict[str, Any]]:
@@ -763,12 +896,15 @@ def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, 
             continue
         is_hk = code.startswith("hk")
         is_fx = code.startswith("wh")
+        if code not in tx_codes or code[2:] != parts[2]:
+            continue
         if is_fx:
-            out[code] = {"name": parts[1], "price": _to_float(parts[3])}
+            out[code] = {"name": parts[1], "price": _to_float(parts[3]), "time_str": parts[5]}
             continue
         out[code] = {
             "name": parts[1],
             "price": _to_float(parts[3]),
+            "volume_shares": tx_volume_shares(code, parts[6]),
             "prev_close": _to_float(parts[4]),
             "time_str": parts[30] if len(parts) > 30 else "",
             "chg": _to_float(parts[31]) if len(parts) > 31 else None,
@@ -781,108 +917,64 @@ def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, 
 
 
 def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None) -> int:
+    """Rebuild one coherent window; network and validation precede all price writes."""
+    run_id = new_run_id("market_daily")
+    start_sync_log(conn, run_id, "market_daily", "sina_qfq+tencent_raw_hk")
+    try:
+        n = _sync_market_daily(conn, cfg, baostock_dir, run_id)
+    except Exception as exc:
+        finish_sync_log(conn, run_id, "failed", error_summary=str(exc)[:500])
+        raise
+    finish_sync_log(conn, run_id, "success", rows_written=n)
+    return n
+
+
+def _sync_market_daily(conn, cfg, baostock_dir, run_id):
+    quality.validate_config(cfg)
     sess = direct_session()
-    # Live FX rate first
-    fx_q = fetch_tx_realtime(sess, ["whHKDCNY"])
-    hkd_cny = (fx_q.get("whHKDCNY") or {}).get("price") or 0.855
+    now = now_cst()
+    data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent.parent
+    targets = {b["tx_code"]: b["symbol"] for b in cfg["benchmarks"]}
+    targets.update({e["tx_quote_code"]: e["symbol"] for e in cfg["entities"]})
 
-    targets: list[tuple[str, str, dict[str, Any] | None, str]] = []
-    seen: set[str] = set()
-    for b in cfg["benchmarks"]:
-        targets.append((b["symbol"], b["tx_code"], None, "CNY"))
-        seen.add(b["symbol"])
-    for e in cfg["entities"]:
-        sym = e.get("symbol")
-        if sym and sym not in seen:
-            targets.append((sym, e["tx_quote_code"], e.get("fundamentals"), e.get("currency", "CNY")))
-            seen.add(sym)
+    def archive(code, payload):
+        archive_raw(data_dir, "market_daily", code, run_id, payload)
 
+    quotes = fetch_tx_realtime(sess, ["whHKDCNY", *targets])
+    archive("quotes", quotes)
+    quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
+    frames = {code: quality.fetch_history(sess, code, now, archive) for code in targets}
+    snapshot = {code: frame.to_dict("records") for code, frame in frames.items()}
+    quality.verify_batch(snapshot, quotes, now)
     ts = iso_now()
-    total_rows = 0
-    for sym, tx_code, fund, ccy in targets:
-        df = pd.DataFrame()
-        src = "tencent"
-        # Prefer BaoStock for A-shares if available locally, then supplement recent days from Tencent
-        if baostock_dir and not sym.startswith("hk.") and sym != "sz.159865":
-            bs_p = baostock_dir / f"{sym}.parquet"
-            if bs_p.is_file():
-                try:
-                    bdf = pd.read_parquet(bs_p)
-                    if not bdf.empty and "date" in bdf.columns and "close" in bdf.columns:
-                        bdf = bdf.copy()
-                        bdf["trade_date"] = pd.to_datetime(bdf["date"]).dt.strftime("%Y-%m-%d")
-                        bdf = bdf[bdf["trade_date"] >= (now_cst() - dt.timedelta(days=430)).strftime("%Y-%m-%d")]
-                        bdf["close"] = pd.to_numeric(bdf["close"], errors="coerce")
-                        bdf["open"] = pd.to_numeric(bdf.get("open"), errors="coerce")
-                        bdf["high"] = pd.to_numeric(bdf.get("high"), errors="coerce")
-                        bdf["low"] = pd.to_numeric(bdf.get("low"), errors="coerce")
-                        bdf["pct_chg"] = pd.to_numeric(bdf.get("pctChg"), errors="coerce")
-                        bdf["amount_yi"] = pd.to_numeric(bdf.get("amount"), errors="coerce") / 1e8
-                        bdf["pb_mrq"] = pd.to_numeric(bdf.get("pbMRQ"), errors="coerce") if "pbMRQ" in bdf.columns else np.nan
-                        bdf["adj_close"] = bdf["close"]
-                        df = bdf[["trade_date", "open", "high", "low", "close", "adj_close", "pct_chg", "amount_yi", "pb_mrq"]].dropna(subset=["close"])
-                        src = "baostock"
-                except Exception:
-                    df = pd.DataFrame()
-
-        try:
-            tdf = fetch_tx_daily_kline(sess, tx_code, n_days=420)
-            if not tdf.empty:
-                if df.empty:
-                    df = tdf.assign(pb_mrq=np.nan)
-                    src = "tencent"
-                else:
-                    # Use Tencent's hfq adj_close and fill any newer dates missing from BaoStock
-                    adj_map = dict(zip(tdf["trade_date"], tdf["adj_close"]))
-                    df["adj_close"] = df["trade_date"].map(adj_map).fillna(df["close"])
-                    extra = tdf[~tdf["trade_date"].isin(set(df["trade_date"]))].assign(pb_mrq=np.nan)
-                    if not extra.empty:
-                        df = pd.concat([df, extra], ignore_index=True).sort_values("trade_date")
-        except Exception as exc:
-            print(f"[market_daily] tx fetch error for {sym}: {exc}", file=sys.stderr)
-
-        if df.empty:
-            continue
-
-        fx = hkd_cny if ccy == "HKD" else 1.0
-        shares = fund.get("total_shares_yi") if fund else None
-        bvps_local = None
-        if fund:
-            bvps_local = fund.get("bvps_local") or ((fund.get("bvps_cny") / fx) if fund.get("bvps_cny") else None)
-
-        with conn:
-            for _, row in df.iterrows():
-                c = _to_float(row["close"])
-                ac = _to_float(row["adj_close"]) or c
-                if c is None:
-                    continue
-                pb = _to_float(row.get("pb_mrq"))
-                if (pb is None or pb <= 0) and bvps_local and bvps_local > 0:
-                    pb = c / bvps_local
-                mcap = (c * shares * fx) if shares else None
-                conn.execute(
-                    """
-                    INSERT INTO fact_market_daily (
-                        symbol, trade_date, open, high, low, close, adj_close,
-                        pct_chg, amount_yi, pb_mrq, total_mcap_yi, fx_rate_cny, data_source, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(symbol, trade_date) DO UPDATE SET
-                        open=excluded.open, high=excluded.high, low=excluded.low,
-                        close=excluded.close, adj_close=excluded.adj_close,
-                        pct_chg=excluded.pct_chg, amount_yi=COALESCE(excluded.amount_yi, fact_market_daily.amount_yi),
-                        pb_mrq=COALESCE(excluded.pb_mrq, fact_market_daily.pb_mrq),
-                        total_mcap_yi=excluded.total_mcap_yi, fx_rate_cny=excluded.fx_rate_cny,
-                        data_source=excluded.data_source, updated_at=excluded.updated_at
-                    """,
-                    (
-                        sym, row["trade_date"], _to_float(row.get("open")), _to_float(row.get("high")),
-                        _to_float(row.get("low")), c, ac, _to_float(row.get("pct_chg")),
-                        _to_float(row.get("amount_yi")), pb, mcap, fx, src, ts,
-                    ),
-                )
-                total_rows += 1
-        time.sleep(0.15)
-    return total_rows
+    rows = []
+    for code, sym in targets.items():
+        bars = snapshot[code]
+        previous = conn.execute(
+            "SELECT MAX(trade_date) FROM fact_market_daily WHERE symbol=?", (sym,)
+        ).fetchone()[0]
+        quality.check(not previous or bars[-1]["trade_date"] >= previous, f"{sym}: regressing history")
+        source = "tencent_raw+sina_qfq" if code.startswith("hk") else (
+            "sina_index" if code.startswith("sh000") else "sina_raw+sina_qfq")
+        fx = quotes["whHKDCNY"]["price"] if code.startswith("hk") else 1.
+        for b in bars:
+            rows.append((sym, b["trade_date"], b["open"], b["high"], b["low"], b["close"],
+                         b["adj_close"], _to_float(b["pct_chg"]), int(b["volume_shares"]), fx, source, ts))
+    with conn:
+        conn.executemany("""
+            INSERT INTO fact_market_daily
+                (symbol,trade_date,open,high,low,close,adj_close,pct_chg,volume_shares,fx_rate_cny,data_source,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(symbol,trade_date) DO UPDATE SET
+                open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,
+                adj_close=excluded.adj_close, pct_chg=excluded.pct_chg, volume_shares=excluded.volume_shares,
+                amount_yi=CASE WHEN fact_market_daily.data_source!='tencent' THEN fact_market_daily.amount_yi END,
+                data_source=excluded.data_source, updated_at=excluded.updated_at
+        """, rows)
+    # These two raw providers already carry exact share counts. Never replace
+    # them with a coarser or stale cache while supplementing missing volumes.
+    sync_stock_volumes(conn, cfg, None, {targets[k]: v for k, v in frames.items()})
+    return len(rows)
 
 
 def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str, Any], force: bool = False) -> dict[str, Any]:
@@ -910,33 +1002,25 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
 
         quotes = fetch_tx_realtime(sess, ["whHKDCNY"] + list(code_map.keys()))
         archive_raw(data_dir, "market", "intraday_qt", run_id, quotes)
-        hkd_cny = (quotes.get("whHKDCNY") or {}).get("price") or 0.855
+        quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
+        hkd_cny = quotes["whHKDCNY"]["price"]
 
         # Round slot_time to nearest 10-minute mark
         slot_min = (now.minute // 10) * 10
         slot_time = f"{now.hour:02d}:{slot_min:02d}"
-        trade_date = now.strftime("%Y-%m-%d")
         cap_at = iso_now()
 
         written = 0
         with conn:
             for tx_code, (sym, fund, ccy) in code_map.items():
-                q = quotes.get(tx_code)
-                if not q or q.get("price") is None or q["price"] <= 0:
-                    continue
-                # Extract actual trade_date from Tencent timestamp if available (e.g. 20261211161403)
-                tstr = str(q.get("time_str") or "").replace("-", "").replace("/", "")
-                q_date = f"{tstr[:4]}-{tstr[4:6]}-{tstr[6:8]}" if len(tstr) >= 8 and tstr[:8].isdigit() else trade_date
+                q = quotes[tx_code]
+                stamp = quality.validate_quote(tx_code, q, now, intraday=True)
+                q_date = stamp.date().isoformat()
                 fx = hkd_cny if ccy == "HKD" else 1.0
                 px = q["price"]
-                pb_live = q.get("pb")
-                if (pb_live is None or pb_live <= 0) and fund:
-                    bvps = fund.get("bvps_local") or ((fund.get("bvps_cny") / fx) if fund.get("bvps_cny") else None)
-                    if bvps and bvps > 0:
-                        pb_live = px / bvps
-                mcap = (q["mcap_local_yi"] * fx) if q.get("mcap_local_yi") else (
-                    (px * fund["total_shares_yi"] * fx) if (fund and fund.get("total_shares_yi")) else None
-                )
+                # Keep PB and market cap on the same disclosed statement basis as the page.
+                pb_live = px * fx / (fund.get("bvps_cny") or fund["bvps_local"]) if fund else None
+                mcap = px * fund["total_shares_yi"] * fx if fund else None
                 conn.execute(
                     """
                     INSERT INTO fact_market_intraday (
@@ -1085,8 +1169,11 @@ def combine_442(
             elif not ok:
                 missing_reasons[k] = "missing_or_warmup"
 
-        if not valid.any():
-            rows.append((np.nan, np.nan, 0.0, "暂无数据", np.nan, np.nan, np.nan, json.dumps(missing_reasons, ensure_ascii=False)))
+        if valid.sum() < 2:
+            # One source is a raw indicator, not a composite (especially after
+            # quarantining an unsettled Douyin endpoint).
+            rows.append((np.nan, np.nan, float(w_base[valid].sum()), "不足两源", np.nan, np.nan, np.nan,
+                         json.dumps(missing_reasons, ensure_ascii=False)))
             continue
 
         wt = np.where(valid, w_base, 0.0)
@@ -1119,6 +1206,7 @@ def combine_442(
 
 
 def recompute_all_composites(conn: sqlite3.Connection, cfg: dict[str, Any]) -> int:
+    quarantine_unsettled_heat(conn)
     algo_ver = cfg["algo_version"]
     weights = (cfg["weights"]["xhs"], cfg["weights"]["douyin"], cfg["weights"]["em"])
 
@@ -1142,7 +1230,7 @@ def recompute_all_composites(conn: sqlite3.Connection, cfg: dict[str, Any]) -> i
             (ent_id, now_cst().strftime("%Y-%m-%d")),
         ).fetchall()
         if not q:
-            continue
+            raise ValueError(f"{ent_id}: missing heat history")
 
         raw_df = pd.DataFrame([dict(r) for r in q])
         min_d = raw_df["obs_date"].min()
@@ -1181,12 +1269,12 @@ def recompute_all_composites(conn: sqlite3.Connection, cfg: dict[str, Any]) -> i
 
         # 3) EastMoney rank (cross-market pool normalized) & z
         em_rank = _series("em_rank", "rank")
-        em_pool = _series("em_rank", "pool_size").ffill().bfill()
-        default_pool = 2814.0 if ent.get("em_pool_type") == "hk_us" else 5660.0
-        em_pool = em_pool.fillna(default_pool)
-        # Allow max 3-day weekend carry-over on EM rank (zero lookahead)
-        em_rank_filled = em_rank.ffill(limit=3)
-        em_pct_rank = (em_rank_filled / em_pool).where(em_rank_filled.notna())
+        em_pool = _series("em_rank", "pool_size")
+        # Do not invent missing ranks or backfill pool sizes from the future.
+        valid_rank = (em_pool > 500) & (em_rank >= 1) & (em_rank <= em_pool)
+        em_rank = em_rank.where(valid_rank)
+        em_pool = em_pool.where(valid_rank)
+        em_pct_rank = em_rank / em_pool
         y_em = (-np.log(em_pct_rank.clip(lower=1e-6))).where(em_pct_rank.notna())
         em_z = compute_stratified_robust_z(y_em, is_td)
 
@@ -1216,7 +1304,7 @@ def recompute_all_composites(conn: sqlite3.Connection, cfg: dict[str, Any]) -> i
                         ent_id, d, algo_ver,
                         _to_float(xhs_lvl.loc[d]), _to_float(xhs_idx.loc[d]), xhs_mode, _to_float(xhs_z.loc[d]),
                         _to_float(dy_lvl.loc[d]), _to_float(dy_z.loc[d]),
-                        int(em_rank_filled.loc[d]) if pd.notna(em_rank_filled.loc[d]) else None,
+                        int(em_rank.loc[d]) if pd.notna(em_rank.loc[d]) else None,
                         int(em_pool.loc[d]) if pd.notna(em_pool.loc[d]) else None,
                         _to_float(em_pct_rank.loc[d]),
                         _to_float(em_z.loc[d]),
@@ -1305,6 +1393,12 @@ def _detect_peaks(
     return peaks
 
 
+def export_volumes(entity_type, dates, volumes):
+    if entity_type != "stock":
+        return {}
+    return {"volume_shares": [volume_shares(volumes.get(d)) for d in dates]}
+
+
 def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: Path) -> dict[str, Any]:
     algo_ver = cfg["algo_version"]
     # Build unified 370-day calendar ending at latest available heat or market date
@@ -1316,10 +1410,14 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
     def _load_mkt(sym: str) -> pd.DataFrame:
         rows = conn.execute(
-            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, pb_mrq, total_mcap_yi, fx_rate_cny FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
+            "SELECT trade_date, open, high, low, close, adj_close, pct_chg, volume_shares, data_source, updated_at FROM fact_market_daily WHERE symbol=? AND trade_date>=? ORDER BY trade_date",
             (sym, start_d),
         ).fetchall()
-        return pd.DataFrame([dict(r) for r in rows]) if rows else pd.DataFrame()
+        records = [dict(r) for r in rows]
+        quality.validate_bars(sym.replace(".", ""), records, now_cst())
+        quality.check(all(r["data_source"] in {"sina_index", "sina_raw+sina_qfq", "tencent_raw+sina_qfq"}
+                          for r in records), f"{sym}: unverified legacy rows; run rebuild-market")
+        return pd.DataFrame(records)
 
     # Benchmarks
     hs300_df = _load_mkt("sh.000300")
@@ -1333,7 +1431,6 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         bdf = _load_mkt(b["symbol"])
         cmap = dict(zip(bdf["trade_date"], bdf["close"])) if not bdf.empty else {}
         amap = dict(zip(bdf["trade_date"], bdf["adj_close"])) if not bdf.empty else {}
-        pmap = dict(zip(bdf["trade_date"], bdf["pct_chg"])) if not bdf.empty else {}
         closes = [_r(cmap.get(d), 3) for d in cal]
         adjs = [_r(amap.get(d), 3) for d in cal]
         bench_adj_series[b["key"]] = pd.Series([amap.get(d) for d in cal], index=cal, dtype=float)
@@ -1352,15 +1449,21 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "adj_close": adjs,
         }
 
-    # Latest FX rate from HK daily or intraday
-    fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_intraday WHERE symbol='hk.02419' ORDER BY trade_date DESC, slot_time DESC LIMIT 1").fetchone()
-    if not fx_row:
-        fx_row = conn.execute("SELECT fx_rate_cny FROM fact_market_daily WHERE symbol='hk.02419' ORDER BY trade_date DESC LIMIT 1").fetchone()
-    hkd_cny = float(fx_row["fx_rate_cny"]) if fx_row and fx_row["fx_rate_cny"] else 0.8531
+    fx_row = conn.execute("""
+        SELECT fx_rate_cny,trade_date FROM fact_market_intraday WHERE symbol='hk.02419'
+        ORDER BY trade_date DESC, slot_time DESC LIMIT 1
+    """).fetchone()
+    quality.check(fx_row and quality.valid_fx(fx_row["fx_rate_cny"]) and
+                  0 <= (now_cst().date()-dt.date.fromisoformat(fx_row["trade_date"])).days <= 12, "missing/stale HKD/CNY")
+    hkd_cny = float(fx_row["fx_rate_cny"])
 
     # Source watermarks
     def _wm(src: str) -> str | None:
-        r = conn.execute("SELECT MAX(obs_date) FROM fact_heat_daily WHERE source=? AND is_latest=1 AND quality_flag='ok'", (src,)).fetchone()
+        metric = {"xhs_pgy": "search_score", "douyin_idx": "hot_index", "em_rank": "rank"}[src]
+        r = conn.execute("""
+            SELECT MAX(obs_date) FROM fact_heat_daily
+            WHERE source=? AND metric=? AND is_latest=1 AND quality_flag='ok' AND obs_date < ?
+        """, (src, metric, now_cst().date().isoformat())).fetchone()
         return r[0] if r else None
 
     wm_xhs, wm_dy, wm_em = _wm("xhs_pgy"), _wm("douyin_idx"), _wm("em_rank")
@@ -1414,27 +1517,12 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         m_close_map = dict(zip(mdf["trade_date"], mdf["close"])) if not mdf.empty else {}
         m_adj_map = dict(zip(mdf["trade_date"], mdf["adj_close"])) if not mdf.empty else {}
         m_pct_map = dict(zip(mdf["trade_date"], mdf["pct_chg"])) if not mdf.empty else {}
-        # Forward-adjusted (qfq) OHLC for smooth K-line matching latest trading price
-        m_qfq_open: dict[str, float | None] = {}
-        m_qfq_high: dict[str, float | None] = {}
-        m_qfq_low: dict[str, float | None] = {}
-        m_qfq_close: dict[str, float | None] = {}
-        if not mdf.empty:
-            valid_ratio_rows = mdf[(mdf["close"].notna()) & (mdf["close"] > 0) & (mdf["adj_close"].notna()) & (mdf["adj_close"] > 0)]
-            last_ratio = float(valid_ratio_rows.iloc[-1]["adj_close"] / valid_ratio_rows.iloc[-1]["close"]) if not valid_ratio_rows.empty else 1.0
-            for _, mr in mdf.iterrows():
-                td = str(mr["trade_date"])
-                c_val = _to_float(mr["close"])
-                a_val = _to_float(mr["adj_close"])
-                o_val = _to_float(mr["open"])
-                h_val = _to_float(mr["high"])
-                l_val = _to_float(mr["low"])
-                fac = ((a_val / c_val) / last_ratio) if (c_val and c_val > 0 and a_val and a_val > 0 and last_ratio > 0) else 1.0
-                if c_val is not None:
-                    m_qfq_close[td] = c_val * fac
-                    m_qfq_open[td] = (o_val * fac) if o_val is not None else c_val * fac
-                    m_qfq_high[td] = (h_val * fac) if h_val is not None else c_val * fac
-                    m_qfq_low[td] = (l_val * fac) if l_val is not None else c_val * fac
+        m_vol_map = dict(zip(mdf["trade_date"], mdf["volume_shares"])) if not mdf.empty else {}
+        # adj_close already is QFQ; apply the same dated factor to raw OHLC.
+        factors = mdf["adj_close"] / mdf["close"]
+        def adjusted(field):
+            prices = dict(zip(mdf["trade_date"], mdf[field] * factors))
+            return [_r(prices.get(d), 4) for d in cal]
 
         s_score = [_r(cmap[d]["composite_score"], 1) if d in cmap else None for d in cal]
         s_h = [_r(cmap[d]["composite_h"], 2) if d in cmap else None for d in cal]
@@ -1451,12 +1539,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         s_em_rank = [cmap[d]["em_rank"] if d in cmap else None for d in cal]
         s_em_pct = [_r(cmap[d]["em_pct_rank"], 4) if d in cmap else None for d in cal]
         s_notes = [cmap[d]["peak_note"] if d in cmap else None for d in cal]
-        s_adj = [_r(m_adj_map.get(d), 3) for d in cal]
+        s_adj = [_r(m_adj_map.get(d), 4) for d in cal]
         s_close = [_r(m_close_map.get(d), 3) for d in cal]
-        s_open = [_r(m_qfq_open.get(d), 2) for d in cal]
-        s_high = [_r(m_qfq_high.get(d), 2) for d in cal]
-        s_low = [_r(m_qfq_low.get(d), 2) for d in cal]
-        s_qfq_close = [_r(m_qfq_close.get(d), 2) for d in cal]
+        s_open, s_high, s_low = map(adjusted, ("open", "high", "low"))
+        s_qfq_close = s_adj
         s_pct = [_r(m_pct_map.get(d), 2) for d in cal]
 
         # Latest settled composite observation: prefer latest date with full expected coverage
@@ -1468,17 +1554,20 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         )
         valid_c = [cmap[d] for d in cal if d in cmap and cmap[d]["composite_h"] is not None]
         full_c = [c for c in valid_c if c["source_coverage"] >= exp_cov - 1e-6]
-        lat_c = full_c[-1] if full_c else (valid_c[-1] if valid_c else (dict(c_rows[-1]) if c_rows else None))
+        lat_c = full_c[-1] if full_c else (valid_c[-1] if valid_c else None)
         lat_m = mdf.iloc[-1] if not mdf.empty else None
 
         # Relative strength (20 trading days)
         stock_adj_s = pd.Series([m_adj_map.get(d) for d in cal], index=cal, dtype=float)
         rs_sec = _relative_strength(stock_adj_s, bench_adj_series["hog_sector"], 20) if ent["entity_type"] == "stock" else None
         rs_hs = _relative_strength(stock_adj_s, bench_adj_series["hs300"], 20) if ent["entity_type"] == "stock" else None
+        common = stock_adj_s[stock_adj_s.notna() & bench_adj_series["hog_sector"].notna()].index
+        rs_start = common[-21] if rs_sec is not None else None
+        rs_end = common[-1] if rs_sec is not None else None
 
         # Descriptive heat vs excess-return divergence
         div_tag = None
-        if lat_c and lat_c["composite_h"] is not None and rs_sec is not None:
+        if lat_c and lat_c["obs_date"] == rs_end and lat_c["composite_h"] is not None and rs_sec is not None:
             if lat_c["composite_h"] >= 1.5 and rs_sec < 0:
                 div_tag = "有热无价"
             elif lat_c["composite_h"] <= 0.0 and rs_sec > 0.05:
@@ -1486,8 +1575,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
 
         # Previous day EM rank change
         em_chg = None
-        if len(valid_c) >= 2 and valid_c[-1].get("em_rank") and valid_c[-2].get("em_rank"):
-            em_chg = int(valid_c[-2]["em_rank"] - valid_c[-1]["em_rank"])  # positive = improved
+        if lat_c and lat_c["em_rank"]:
+            prev = (dt.date.fromisoformat(lat_c["obs_date"]) - dt.timedelta(days=1)).isoformat()
+            if cmap.get(prev, {}).get("em_rank"):
+                em_chg = int(cmap[prev]["em_rank"] - lat_c["em_rank"])
 
         # Valuation block (live recalculated from latest close + audited fundamentals)
         val_block = None
@@ -1559,7 +1650,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "source_mask": sm,
             "static_badge": static_badge,
             "coverage": _r(lat_c["source_coverage"], 2) if lat_c else 0.0,
-            "coverage_badge": lat_c["coverage_badge"] if lat_c else static_badge,
+            "coverage_badge": lat_c["coverage_badge"] if lat_c else "暂无数据",
             "latest": {
                 "heat_date": lat_c["obs_date"] if lat_c else None,
                 "score": _r(lat_c["composite_score"], 1) if lat_c else None,
@@ -1579,10 +1670,13 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "contrib_dy": _r(lat_c["contrib_dy"], 2) if lat_c else None,
                 "contrib_em": _r(lat_c["contrib_em"], 2) if lat_c else None,
                 "price_date": str(lat_m["trade_date"]) if lat_m is not None else None,
+                "price_source": lat_m["data_source"],
+                "rs_start": rs_start,
+                "rs_end": rs_end,
                 "close": _r(_to_float(lat_m["close"]), 3) if lat_m is not None else None,
                 "pct_1d": _r(_to_float(lat_m["pct_chg"]), 2) if lat_m is not None else None,
-                "rs_20d_sector": _r(rs_sec, 4),
-                "rs_20d_hs300": _r(rs_hs, 4),
+                "rs_20d_sector": _r(rs_sec, 8),
+                "rs_20d_hs300": _r(rs_hs, 8),
                 "divergence_tag": div_tag,
             },
             "valuation": val_block,
@@ -1607,6 +1701,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "high": s_high,
                 "low": s_low,
                 "qfq_close": s_qfq_close,
+                **export_volumes(ent["entity_type"], cal, m_vol_map),
                 "close": s_close,
                 "adj_close": s_adj,
                 "pct_chg": s_pct,
@@ -1625,6 +1720,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "headline_thesis": cfg["headline_thesis"],
             "schedule_summary": cfg["schedule"]["summary"],
             "hkd_cny_rate": _r(hkd_cny, 4),
+            "hkd_cny_date": fx_row["trade_date"],
+            "market_date": bench_out["hog_sector"]["latest_date"],
+            "price_basis": "qfq",
+            "volume_unit": "shares",
             "sources_status": {
                 "xhs_pgy": {"label": "小红书 · 蒲公英", "latest_date": wm_xhs, "status": "ok" if wm_xhs else "missing"},
                 "douyin_idx": {"label": "抖音指数", "latest_date": wm_dy, "status": "ok" if wm_dy else "missing"},
@@ -1637,7 +1736,11 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
     }
 
     # Write fixed filename data/heat-v2.json + lean manifest.json (zero repo bloat!)
-    data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    for info in payload["meta"]["sources_status"].values():
+        if info["latest_date"] and (now_cst().date()-dt.date.fromisoformat(info["latest_date"])).days > 2:
+            info["status"] = "lagging"
+    data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    quality.validate_payload(json.loads(data_bytes), cfg, now_cst())
     digest = sha256_bytes(data_bytes)
     export_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(export_dir / "heat-v2.json", data_bytes)
@@ -1658,7 +1761,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "xhs_pgy": wm_xhs,
             "douyin_idx": wm_dy,
             "em_rank": wm_em,
-            "market_daily": max_m,
+            "market_daily": bench_out["hog_sector"]["latest_date"],
             "market_intraday": wm_intra,
         },
         "realtime_config": {
@@ -1931,6 +2034,8 @@ def sync_heat_all(
                         payload = r.json()
                         _, digest = archive_raw(data_dir, "xhs_pgy", e["entity_id"], run_id, payload)
                         recs = parse_xhs_pgy_payload(e["entity_id"], payload)
+                        if not recs:
+                            errors.append(f"xhs {e['name']}: empty response")
                         w, q = insert_heat_records(conn, recs, run_id, digest, iso_now())
                         written_total += w
                         quar_total += q
@@ -1946,7 +2051,6 @@ def sync_heat_all(
         if not api_key:
             errors.append("missing TIKHUB_API_KEY for douyin_idx")
         else:
-            kw_to_ent = {e["search_keyword"]: e["entity_id"] for e in cfg["entities"]}
             sd = (dy_start_date or (now_cst() - dt.timedelta(days=95)).strftime("%Y%m%d")).replace("-", "")
             ed = (dy_end_date or yesterday).replace("-", "")
             for b_idx, batch in enumerate(dy_batches, 1):
@@ -1967,7 +2071,9 @@ def sync_heat_all(
                         actual_cost += dy_unit
                         payload = r.json()
                         _, digest = archive_raw(data_dir, "douyin_idx", f"batch{b_idx}", run_id, payload)
-                        recs = parse_douyin_trend_payload(kw_to_ent, payload)
+                        recs = parse_douyin_trend_payload({e["search_keyword"]: e["entity_id"] for e in batch}, payload)
+                        if {r["entity_id"] for r in recs if r["metric"] == "hot_index"} != {e["entity_id"] for e in batch}:
+                            errors.append(f"douyin batch {b_idx}: incomplete response")
                         w, q = insert_heat_records(conn, recs, run_id, digest, iso_now())
                         written_total += w
                         quar_total += q
@@ -1997,16 +2103,19 @@ def sync_heat_all(
         time.sleep(0.35)
 
     # 4) Market daily klines (FREE)
-    mkt_rows = sync_market_daily(conn, cfg, baostock_dir)
-
-    # 5) Recompute 4:4:2 composites
-    comp_rows = recompute_all_composites(conn, cfg)
+    mkt_rows = comp_rows = 0
+    try:
+        mkt_rows = sync_market_daily(conn, cfg, baostock_dir)
+        comp_rows = recompute_all_composites(conn, cfg)
+    except Exception as exc:
+        errors.append(f"market/compute: {exc}")
 
     bal_after, free_after = (get_tikhub_balance(api_key) if (api_key and reqs > 0) else (None, None))
     if bal_before is not None and bal_after is not None and bal_before >= bal_after:
         actual_cost = round(bal_before - bal_after, 4)
 
-    status = "budget_halted" if budget_halted else ("partial" if errors else "success")
+    status = "budget_halted" if budget_halted else ("partial" if errors else (
+        "quarantined" if quar_total else "success"))
     finish_sync_log(
         conn, run_id, status,
         requests_count=reqs,
@@ -2036,7 +2145,8 @@ def sync_heat_all(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="AlphaNotes Pig-Heat V2 Pipeline")
-    ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "compute-export", "backup"])
+    ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "sync-volume",
+                                    "rebuild-market", "compute-export", "verify-export", "backup"])
     ap.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
     ap.add_argument("--data-dir", default=None)
     ap.add_argument("--export-dir", default=str(DEFAULT_EXPORT_DIR))
@@ -2054,17 +2164,35 @@ def main() -> int:
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    data_dir = get_data_dir(args.data_dir)
+    quality.validate_config(cfg)
     export_dir = Path(args.export_dir).resolve()
+    if args.cmd == "verify-export":
+        manifest = json.loads((export_dir / "manifest.json").read_bytes())
+        raw = (export_dir / "heat-v2.json").read_bytes()
+        quality.check(manifest["sha256"] == sha256_bytes(raw) and manifest["bytes"] == len(raw)
+                      and manifest["short_hash"] == manifest["sha256"][:12], "manifest mismatch")
+        data = json.loads(raw)
+        quality.validate_payload(data, cfg, now_cst())
+        quality.check(manifest["data_file"] == "heat-v2.json" and
+                      manifest["realtime_config"]["endpoint"] == TX_QT_URL and
+                      manifest["published_at"] == data["meta"]["updated_at"], "manifest source/time")
+        quality.check(manifest["watermarks"]["market_daily"] == data["meta"]["market_date"] and
+                      all(manifest["watermarks"][k] == v["latest_date"]
+                          for k, v in data["meta"]["sources_status"].items()), "watermark mismatch")
+        print("PASS: verified export", manifest["short_hash"])
+        return 0
+    data_dir = get_data_dir(args.data_dir)
     bs_dir = Path(args.baostock_dir).resolve() if args.baostock_dir else None
 
     # Exclusive file lock prevents overlapping cron/systemd runs
     lock_path = data_dir / "db" / ".pig_heat_v2.lock"
     with open(lock_path, "w", encoding="utf-8") as lock_f:
         fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
-        conn = open_db(data_dir / "db" / "pig_heat.sqlite3")
+        db_path = data_dir / "db" / "pig_heat.sqlite3"
+        conn = open_db(db_path, migrate=args.cmd != "sync-intraday" or not db_path.exists())
         try:
-            sync_dim_entities(conn, cfg)
+            if args.cmd not in ("sync-volume", "sync-intraday", "backup"):
+                sync_dim_entities(conn, cfg)
 
             if args.cmd == "seed":
                 res = seed_existing_samples(
@@ -2081,16 +2209,27 @@ def main() -> int:
                     dry_run=args.dry_run,
                 )
                 if not args.dry_run:
+                    if res["status"] not in ("success", "quarantined"):
+                        raise RuntimeError(f"heat: {res['status']} {res['errors']}")
                     res["manifest"] = export_static_v2(conn, cfg, export_dir)
             elif args.cmd == "sync-intraday":
                 res = sync_market_intraday(conn, data_dir, cfg, force=args.force)
-            elif args.cmd == "sync-eod":
+            elif args.cmd in ("sync-eod", "rebuild-market"):
                 # Free EOD close + final intraday snapshot + re-export
-                intra = sync_market_intraday(conn, data_dir, cfg, force=True)
+                intra = sync_market_intraday(conn, data_dir, cfg, force=True) if args.cmd == "sync-eod" else None
                 mkt_rows = sync_market_daily(conn, cfg, bs_dir)
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
                 res = {"intraday": intra, "market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}
+            elif args.cmd == "sync-volume":
+                updated = sync_stock_volumes(conn, cfg, bs_dir)
+                missing = conn.execute("""
+                    SELECT COUNT(*) FROM fact_market_daily d JOIN dim_entities e ON d.symbol=e.symbol
+                    WHERE e.entity_type='stock' AND e.is_active=1 AND d.volume_shares IS NULL
+                    AND d.trade_date >= date((SELECT MAX(trade_date) FROM fact_market_daily), '-365 days')
+                """).fetchone()[0]
+                quality.check(not missing, f"volume backfill incomplete: {missing} missing")
+                res = {"volume_rows": updated, "manifest": export_static_v2(conn, cfg, export_dir)}
             elif args.cmd == "compute-export":
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
@@ -2102,6 +2241,12 @@ def main() -> int:
 
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0
+        except Exception as exc:
+            conn.rollback()
+            failure = new_run_id("pipeline")
+            start_sync_log(conn, failure, "pipeline", args.cmd)
+            finish_sync_log(conn, failure, "failed", error_summary=str(exc)[:500])
+            raise
         finally:
             conn.close()
 
