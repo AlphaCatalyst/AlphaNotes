@@ -916,12 +916,13 @@ def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, 
     return out
 
 
-def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None) -> int:
+def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None,
+                      *, require_close: bool = False) -> int:
     """Rebuild one coherent window; network and validation precede all price writes."""
     run_id = new_run_id("market_daily")
     start_sync_log(conn, run_id, "market_daily", "sina_qfq+tencent_raw_hk")
     try:
-        n = _sync_market_daily(conn, cfg, baostock_dir, run_id)
+        n = _sync_market_daily(conn, cfg, baostock_dir, run_id, require_close=require_close)
     except Exception as exc:
         finish_sync_log(conn, run_id, "failed", error_summary=str(exc)[:500])
         raise
@@ -929,7 +930,7 @@ def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_di
     return n
 
 
-def _sync_market_daily(conn, cfg, baostock_dir, run_id):
+def _sync_market_daily(conn, cfg, baostock_dir, run_id, *, require_close=False):
     quality.validate_config(cfg)
     sess = direct_session()
     now = now_cst()
@@ -945,7 +946,7 @@ def _sync_market_daily(conn, cfg, baostock_dir, run_id):
     quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
     frames = {code: quality.fetch_history(sess, code, now, archive) for code in targets}
     snapshot = {code: frame.to_dict("records") for code, frame in frames.items()}
-    quality.verify_batch(snapshot, quotes, now)
+    quality.verify_batch(snapshot, quotes, now, require_close=require_close)
     ts = iso_now()
     rows = []
     for code, sym in targets.items():
@@ -1999,6 +2000,16 @@ def sync_heat_all(
     if dry_run:
         return plan
 
+    # Held under the CLI's database lock. Even a timed-out or interrupted
+    # attempt might already have been billed. Never infer otherwise from rows.
+    if est_cost > 0:
+        previous = conn.execute(
+            "SELECT run_id FROM meta_sync_log WHERE job_type='heat_daily' "
+            "AND started_at LIKE ? AND (estimated_cost_usd>0 OR requests_count>0 OR actual_cost_usd>0)",
+            (today + "%",),
+        ).fetchone()
+        quality.check(previous is None, "paid sync already attempted today; review ledger")
+
     run_id = new_run_id("heat_daily")
     start_sync_log(conn, run_id, "heat_daily", "all", estimated_cost=est_cost)
 
@@ -2161,6 +2172,7 @@ def main() -> int:
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--verify-restore", action="store_true")
+    ap.add_argument("--require-close", action="store_true", help="Require today's settled CN and HK quotes")
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
@@ -2217,7 +2229,7 @@ def main() -> int:
             elif args.cmd in ("sync-eod", "rebuild-market"):
                 # Free EOD close + final intraday snapshot + re-export
                 intra = sync_market_intraday(conn, data_dir, cfg, force=True) if args.cmd == "sync-eod" else None
-                mkt_rows = sync_market_daily(conn, cfg, bs_dir)
+                mkt_rows = sync_market_daily(conn, cfg, bs_dir, require_close=args.require_close)
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
                 res = {"intraday": intra, "market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}

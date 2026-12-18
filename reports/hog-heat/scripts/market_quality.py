@@ -7,9 +7,6 @@ import json
 import math
 import re
 
-import pandas as pd
-
-
 BENCHMARKS = {"sse": "sh.000001", "hs300": "sh.000300", "hog_sector": "sz.159865"}
 SINA_DAILY = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
 TX_RAW = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline"
@@ -87,6 +84,8 @@ def fetch_history(session, code, now, archive):
     Never convert a vendor's additive HFQ prices back to QFQ via a ratio.
     Keep raw OHLC and apply dated multiplicative factors to all four prices.
     """
+    import pandas as pd  # The public PR verifier only needs the standard library.
+
     hk = code.startswith("hk")
     if hk:
         r = session.get(TX_RAW, params={"param": f"{code},day,,,500,"}, timeout=12)
@@ -161,7 +160,7 @@ def validate_bars(code, bars, now):
     check(previous and math.isclose(close, adj, rel_tol=1e-7), f"{code}: latest QFQ not anchored")
 
 
-def verify_batch(snapshot, quotes, now):
+def verify_batch(snapshot, quotes, now, *, require_close=False):
     """Reject the entire batch before an UPSERT if any series is inconsistent."""
     trading = [r["trade_date"] for r in snapshot["sh000300"]]
     check(len(trading) >= 250, "short benchmark history")
@@ -179,6 +178,12 @@ def verify_batch(snapshot, quotes, now):
             check(dates[-242:] == trading[-242:], f"{code}: incomplete common sessions")
         q = quotes[code]
         stamp = validate_quote(code, q, now)
+        if require_close:
+            # HKEX CAS uncrosses at random between 16:08 and 16:10. The
+            # delayed feed can still be pre-auction well after 16:10.
+            check(settled and stamp.date() == now.date()
+                  and stamp.time() >= (dt.time(16, 8) if hk else dt.time(15)),
+                  f"{code}: closing quote not settled")
         if stamp.date() == now.date() and not settled:
             # A forming session can only confirm yesterday's close (except ex dates).
             check(last["trade_date"] < stamp.date().isoformat(), f"{code}: unsettled session")
