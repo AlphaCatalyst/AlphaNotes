@@ -12,7 +12,7 @@
    - 采用**交易日 / 休市日分层 60 日滚动中位数与 MAD 稳健 z**（不含当天，零未来函数，消除周末假降温）并经 `3·tanh(z/3)` 软截断；缺源标的（如东瑞股份 `2/3 源·缺抖音`）通过相关矩阵方差校正输出连续曲线，并显式标注来源覆盖、不与三源齐全股混排绝对分；港股德康农牧按各自市场池容量做百分位与对数对齐。
 3. **盘中每 10 分钟准实时行情与低频静态发布**
    - 前端打开秒读 `data/manifest.json` + `data/heat-v2.json`（以 `sha256` 参数破缓存，保持仓库精简）；交易时段通过浏览器直连公共实时行情接口每 10 分钟刷新 7 股、大盘与养殖 ETF（`159865`）。
-   - 服务端在交易日 `09:15`（热度日更）与 `15:15`（收盘定格）低频推送更新，并在交易时段每 10 分钟本地沉淀完整盘中分时轨迹至 SQLite WAL 主库，配套不可变原始归档与 GFS 滚动快照备份。
+   - 北京时间（UTC+8）工作日 `09:15` 热度日更、备份；`15:15` 只留分时末档；`16:30` 起核验两地收盘，必要时 `16:50`、`17:30` 独立复核。交易时段每 10 分钟本地沉淀有效分时至 SQLite WAL 主库，配套原始归档与 GFS 滚动快照备份。
 4. **单股 K 线与日成交量**
    - 成交量与 K 线共用日期、缩放窗口和十字准星，收盘价不低于开盘价为红色，否则为绿色。悬停或轻触查看当日股数；多股、板块词及相对收益模式不绘制量柱。
    - `series.volume_shares` 按 `series.dates` 对齐，单位为股。新浪 A 股、腾讯港股和 BaoStock 均直接用股数。仅腾讯 A 股的补缺数据为手（×100，存在整手舍入）。成交量不复权，缺失保留 `null`，不以成交额推算。
@@ -23,6 +23,63 @@
 - 20D 超额 = `(股票期末/期初)/(基准期末/期初) - 1`，从双方都有数据的最近 21 个收盘点取 20 个区间。板块为养殖 ETF 159865，沪深 300 单列。港股收益按港元计算，不含汇兑收益；北京时间 15:15 港股未收盘，剔除未完成日 K。报价、静态收益区间、来源水位和综合热度观察日分别显示，实时刷新只影响报价和估值。
 - PB、市值及头均 EV 用页面披露的财报底表重算，不混用实时接口的其他季报口径；港元按标注日期的 HKD/CNY 折算。无可靠汇率拒绝导出。东财按同一观测日的名次和市场池配对，不前填名次；抖音全零端点保留原始响应并隔离，水位只看有效 `hot_index`。少于两源时不输出综合分，热度卡片优先使用最近完整观察日。
 - 入库前校验 OHLC、时间、价格连续性、交易日完整性、成交量单位及腾讯独立收盘报价；任一日线源失败则整批不覆盖，错误见 `meta_sync_log` 和 systemd 日志。导出前重算收益、热度、估值等一致性约束。定时发布只接受干净且与远端对齐的 `main`，提交前再查摘要和内容；浏览器核验 SHA-256 和超额，非法或过期实时报价退回标明日期的静态值。
+
+## 异常隔离与收盘窗口
+
+- TikHub 仅在尚未发送 HTTP 请求的 TCP/TLS 连接失败时退避 1、2 秒，最多建立三次连接。证书错误不重试，POST 一旦开始就不重试、不跟随重定向；可能已扣费时保守计入预算。当天有付费尝试记录（含未完成、失败）则拒绝再次发起付费同步。
+- 单次网络故障且其他数据有效时记 `degraded`，日志保留关键词、观察日与请求阶段；按昨日真实有效观测逐源列出 `missing_entities`，缺失不补零、不造综合分。HTTP、格式、预算、行情、计算异常或多次网络失败仍阻止晨报发布，采集命令返回失败也尝试备份。不得为补一个词重跑 `heat`。
+- 分时逐标的校验，超过 35 分钟的报价拒收；港股另验汇率。部分拒收时 `meta_sync_log` 记录 `partial`、条数与原因，无有效报价则失败，数据库异常整批回滚。日线仍是全部通过才写，不能用过期报价代替收盘价。
+- 15:15 只采末档（向下取整为 15:10），不重建、不等待、不发布。收盘每次只请求免费行情一次；须两地同日、内地时标不早于 15:00、港股不早于 16:08、港股日线和报价成交股数一致，并通过全部日线校验。前两窗若行情尚未结算，记录原因、保留原快照并等后续定时触发；末窗仍未齐则失败告警。远端同步后若已有当日导出，复验通过便跳过。节假日或单边休市不假造共同收盘。
+
+## 管理员切换与当日免费恢复
+
+须先合并代码，再在开发机以管理员身份、避开运行中任务执行。已有 `alphanotes-pig-eod.service` 应调用 `publish_pig_heat_v2.sh eod` 并设置 `PIG_HEAT_DATA_DIR`。**仅合并代码不会更新 `/etc` 中的 timer**。沿用原定时发布通道，不需要 GitHub App，不更改权限。以下为同日 16:30 后切换并恢复的完整命令；只切换时去掉最后的 `recover` 一行。
+
+```bash
+(
+  set -euo pipefail
+  cd /data/codebase/quant/notes/AlphaNotes
+  test "$(git branch --show-current)" = main
+  test -z "$(git status --porcelain)"
+  git fetch origin main
+  git merge --ff-only origin/main
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+  cd reports/hog-heat
+  unit=alphanotes-pig-eod.timer
+  drop="$unit.d/20-settled-close.conf"
+  dst="/etc/systemd/system/$drop"
+  test ! -e "$dst" || cmp "systemd/$drop" "$dst"
+  install -D -m 0644 "systemd/$drop" "$dst"
+  systemctl daemon-reload
+  systemctl enable "$unit"
+  systemctl restart "$unit"
+  systemctl show "$unit" -p ActiveState -p TimersCalendar -p NextElapseUSecRealtime
+  export PIG_HEAT_DATA_DIR=/data/alphasieve/data/pig_heat
+  scripts/publish_pig_heat_v2.sh recover 2026-12-21
+)
+```
+
+核对 `ActiveState=active`、`TimersCalendar` 包含 `15:15`、`16:30,50` 和 `17:30`，时区均为 `Asia/Shanghai`。drop-in 重置原日历、关闭随机延迟和补触发；仅重启 timer，不启动晨报或服务。回退时须**同步回退代码和该 drop-in**（仅移除本次安装的 `20-settled-close.conf`，随后 `systemctl daemon-reload && systemctl restart alphanotes-pig-eod.timer`）；只撤 timer 会失去晚间窗口。
+
+`recover` 限北京时间当天。它仅同步免费日线至生产库并重算、校验，补当日缺失备份且验证还原；已有当日备份则验 SHA-256、不覆盖。不会补请求热度或伪造遗漏分时，也不会改仓库数据、提交或推送。跨日不要用旧日期强行恢复，让下一轮正常日更按最新数据重建。
+
+**管理员发布**：取命令末尾 `Verified recovery` 输出的目录为 `OUT`，在 `reports/hog-heat` 下用 `python3 scripts/pig_heat_v2.py verify-export --export-dir "$OUT"` 复核。确认尚无更新快照，按仓库现有审查流程将其中 `heat-v2.json` 和 `manifest.json` **同时**更新至 `reports/hog-heat/data/` 并审批合入；不要传库、原始响应或备份。也可等待下一次正常定时发布，无需额外运行晨报。若没有合规人工发布权限，恢复本身不等同上线。
+
+Pages 部署成功后，从 `reports/hog-heat` 运行（`OUT` 为实际发布的导出目录）：
+
+```bash
+(
+  set -eu
+  check=$(mktemp -d)
+  trap 'rm -rf -- "$check"' EXIT
+  url=https://alphacatalyst.github.io/AlphaNotes/reports/hog-heat/data
+  for f in manifest.json heat-v2.json; do
+    curl -fsS "$url/$f?verify=$(date +%s)" -o "$check/$f"
+    cmp "$OUT/$f" "$check/$f"
+  done
+  python3 scripts/pig_heat_v2.py verify-export --export-dir "$check"
+)
+```
 
 ## 无付费重建与验收
 

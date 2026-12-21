@@ -12,9 +12,11 @@
   "schedule": {
     "heat_mode": "trading_day",
     "heat_time_cst": "09:15",
-    "eod_time_cst": "15:15",
+    "last_intraday_time_cst": "15:15",
+    "eod_time_cst": "16:30",
+    "eod_rechecks_cst": ["16:50", "17:30"],
     "intraday_interval_min": 10,
-    "summary": "交易日 09:15 热度日更（周一自动补齐周末）· 盘中每 10 分钟实时行情 · 15:15 收盘定格"
+    "summary": "交易日 09:15 热度日更 · 盘中每 10 分钟实时行情 · 15:15 分时定格 · 16:30 起核验两地收盘"
   },
   "weights": {
     "xhs": 0.4,

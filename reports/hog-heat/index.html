@@ -657,6 +657,7 @@
     <span class="small mono" id="rtStatus">行情：静态基线</span>
   </div>
   <div id="errBanner" class="err-banner"></div>
+  <p id="heatGaps" role="status" class="small muted" hidden></p>
 
   <!-- ==================== 第 1 屏：大盘 + 生猪脉冲 + 牧原/东瑞双核心 ==================== -->
   <section class="pulse-grid" id="pulseGrid"></section>
@@ -1044,6 +1045,15 @@
   /* ===================== 第 1 屏渲染 ===================== */
   function renderTopBarAndPulse() {
     const ss = state.data.meta.sources_status;
+    const warnings = Object.values(ss).filter(info => info.missing_entities?.length).map(info => {
+      const names = state.data.entities.filter(e => info.missing_entities.includes(e.entity_id)).map(e => e.name);
+      return `${info.label}缺失：${names.join("、")}`;
+    });
+    const gaps = document.getElementById("heatGaps");
+    gaps.hidden = warnings.length === 0;
+    gaps.textContent = warnings.length
+      ? `${state.data.meta.heat_observation_date} · ${warnings.join("；")}。综合分按各卡片标注的实际观察日展示。`
+      : "";
     document.getElementById("sourcePills").innerHTML = [
       { k: "xhs_pgy", n: "小红书" },
       { k: "douyin_idx", n: "抖音" },
@@ -1080,7 +1090,7 @@
 
     const sectorKws = state.data.entities.filter(e => e.entity_type === "sector_kw");
     const kwCard = `<div class="pulse-card sector-kw-box">
-      <div class="pulse-top"><span>行业热词脉冲</span><span class="badge b-flat">2/2 社媒源</span></div>
+      <div class="pulse-top"><span>行业热词脉冲</span><span class="badge b-flat">小红书 · 抖音</span></div>
       <div class="kw-pill-row">
         ${sectorKws.map(e => {
           const on = state.selectedIds.includes(e.entity_id);
@@ -1089,7 +1099,7 @@
               <b>${esc(e.name)}</b>
               <span class="badge ${sigmaBadgeCls(e.latest.h_sigma)} num">${fmtSigned(e.latest.h_sigma, 2, "σ")}</span>
             </div>
-            <div class="small muted num" style="margin-top:2px;">分值 <b>${fmt(e.latest.score, 0)}</b> · 抖 ${fmt(e.latest.dy_idx, 0)}</div>
+            <div class="small muted num" style="margin-top:2px;">${esc(e.latest.heat_date?.slice(5) || "—")} · 分值 <b>${fmt(e.latest.score, 0)}</b> · 抖 ${fmt(e.latest.dy_idx, 0)}</div>
           </button>`;
         }).join("")}
       </div>

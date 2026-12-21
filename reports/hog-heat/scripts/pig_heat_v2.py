@@ -25,11 +25,13 @@ import datetime as dt
 import fcntl
 import gzip
 import hashlib
+import http.client
 import json
 import math
 import os
 import shutil
 import sqlite3
+import ssl
 import sys
 import tarfile
 import tempfile
@@ -37,6 +39,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode, urlsplit
 
 import numpy as np
 import pandas as pd
@@ -590,6 +593,50 @@ def quarantine_unsettled_heat(conn):
 
 # ===================== Data Collectors =====================
 
+class PaidTransportError(Exception):
+    """No response. Post-handshake failures may have been billed."""
+
+    def __init__(self, exc, *, sent):
+        self.sent = sent
+        stage = "possibly billed, not replayed" if sent else "before POST"
+        super().__init__(f"{type(exc).__name__}: {stage}")
+
+
+def paid_post(url, api_key, *, body=None, params=None):
+    """Retry only TCP/TLS setup. Never replay a POST, including on redirects."""
+    endpoint = urlsplit(url)
+    quality.check(endpoint.scheme == "https" and endpoint.netloc == "api.tikhub.io", "paid endpoint")
+    target = endpoint.path + ("?" + urlencode(params) if params else "")
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(body, ensure_ascii=False).encode()
+    context = ssl.create_default_context(cafile=requests.certs.where())
+    for attempt in range(3):
+        conn = http.client.HTTPSConnection(endpoint.hostname, timeout=10, context=context)
+        try:
+            conn.connect()
+            break
+        except ssl.SSLCertVerificationError:
+            conn.close()
+            raise
+        except OSError as exc:
+            conn.close()
+            if attempt == 2:
+                raise PaidTransportError(exc, sent=False) from exc
+            print(f"[heat] {type(exc).__name__} before POST; retrying connection", file=sys.stderr)
+            time.sleep(2 ** attempt)
+    try:
+        conn.sock.settimeout(30)
+        conn.request("POST", target, body=body, headers=headers)
+        with conn.getresponse() as response:
+            return response.status, response.read()
+    except (OSError, http.client.HTTPException) as exc:
+        raise PaidTransportError(exc, sent=True) from exc
+    finally:
+        conn.close()
+
+
 def get_tikhub_balance(api_key: str) -> tuple[float | None, float | None]:
     try:
         r = direct_session().get(
@@ -892,10 +939,10 @@ def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, 
         lhs, rhs = line.split("=", 1)
         code = lhs.replace("v_", "").strip()
         parts = rhs.strip().strip(';').strip('"').split("~")
-        if len(parts) < 5:
-            continue
         is_hk = code.startswith("hk")
         is_fx = code.startswith("wh")
+        if len(parts) < (6 if is_fx else 33):
+            continue
         if code not in tx_codes or code[2:] != parts[2]:
             continue
         if is_fx:
@@ -916,12 +963,13 @@ def fetch_tx_realtime(sess: requests.Session, tx_codes: list[str]) -> dict[str, 
     return out
 
 
-def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None) -> int:
+def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_dir: Path | None,
+                      *, require_close: bool = False) -> int:
     """Rebuild one coherent window; network and validation precede all price writes."""
     run_id = new_run_id("market_daily")
     start_sync_log(conn, run_id, "market_daily", "sina_qfq+tencent_raw_hk")
     try:
-        n = _sync_market_daily(conn, cfg, baostock_dir, run_id)
+        n = _sync_market_daily(conn, cfg, baostock_dir, run_id, require_close=require_close)
     except Exception as exc:
         finish_sync_log(conn, run_id, "failed", error_summary=str(exc)[:500])
         raise
@@ -929,7 +977,7 @@ def sync_market_daily(conn: sqlite3.Connection, cfg: dict[str, Any], baostock_di
     return n
 
 
-def _sync_market_daily(conn, cfg, baostock_dir, run_id):
+def _sync_market_daily(conn, cfg, baostock_dir, run_id, *, require_close=False):
     quality.validate_config(cfg)
     sess = direct_session()
     now = now_cst()
@@ -945,7 +993,7 @@ def _sync_market_daily(conn, cfg, baostock_dir, run_id):
     quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
     frames = {code: quality.fetch_history(sess, code, now, archive) for code in targets}
     snapshot = {code: frame.to_dict("records") for code, frame in frames.items()}
-    quality.verify_batch(snapshot, quotes, now)
+    quality.verify_batch(snapshot, quotes, now, require_close=require_close)
     ts = iso_now()
     rows = []
     for code, sym in targets.items():
@@ -1002,8 +1050,8 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
 
         quotes = fetch_tx_realtime(sess, ["whHKDCNY"] + list(code_map.keys()))
         archive_raw(data_dir, "market", "intraday_qt", run_id, quotes)
-        quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
-        hkd_cny = quotes["whHKDCNY"]["price"]
+        hkd_cny = None
+        rejected = {}
 
         # Round slot_time to nearest 10-minute mark
         slot_min = (now.minute // 10) * 10
@@ -1013,8 +1061,17 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
         written = 0
         with conn:
             for tx_code, (sym, fund, ccy) in code_map.items():
-                q = quotes[tx_code]
-                stamp = quality.validate_quote(tx_code, q, now, intraday=True)
+                try:
+                    q = quotes[tx_code]
+                    stamp = quality.validate_quote(tx_code, q, now, intraday=True)
+                    if ccy == "HKD":
+                        quality.validate_quote("whHKDCNY", quotes["whHKDCNY"], now)
+                        hkd_cny = quotes["whHKDCNY"]["price"]
+                except (KeyError, TypeError, ValueError) as exc:
+                    # Reject the individual tick, never reuse a previous tick or FX.
+                    # Database/configuration failures still abort the transaction.
+                    rejected[tx_code] = str(exc)
+                    continue
                 q_date = stamp.date().isoformat()
                 fx = hkd_cny if ccy == "HKD" else 1.0
                 px = q["price"]
@@ -1036,8 +1093,12 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
                 )
                 written += 1
 
-        finish_sync_log(conn, run_id, "success", requests_count=1, rows_written=written)
-        return {"run_id": run_id, "slot_time": slot_time, "written": written, "hkd_cny": hkd_cny}
+        quality.check(written > 0, f"no usable intraday quotes: {rejected}")
+        status = "partial" if rejected else "success"
+        finish_sync_log(conn, run_id, status, requests_count=1, rows_written=written,
+                        rows_quarantined=len(rejected), error_summary=json.dumps(rejected) if rejected else None)
+        return {"run_id": run_id, "slot_time": slot_time, "written": written, "hkd_cny": hkd_cny,
+                "status": status, "rejected": rejected}
     except Exception as exc:
         finish_sync_log(conn, run_id, "failed", error_summary=str(exc))
         raise
@@ -1735,8 +1796,15 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         "events": cfg.get("events", []),
     }
 
-    # Write fixed filename data/heat-v2.json + lean manifest.json (zero repo bloat!)
-    for info in payload["meta"]["sources_status"].values():
+    # Report gaps against yesterday, not against the newest successful term.
+    # This also works for an offline rebuild after a failed morning run.
+    observation = (now_cst().date() - dt.timedelta(days=1)).isoformat()
+    payload["meta"]["heat_observation_date"] = observation
+    gaps = quality.heat_gaps(entities_out, observation)
+    for key, info in payload["meta"]["sources_status"].items():
+        info["missing_entities"] = gaps[key]
+        if gaps[key] and info["latest_date"]:
+            info["status"] = "partial"
         if info["latest_date"] and (now_cst().date()-dt.date.fromisoformat(info["latest_date"])).days > 2:
             info["status"] = "lagging"
     data_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
@@ -1999,6 +2067,16 @@ def sync_heat_all(
     if dry_run:
         return plan
 
+    if est_cost > 0:
+        # The CLI holds the database lock. Absence of a fact row does NOT
+        # prove that a previous POST was not charged (including a crash).
+        previous = conn.execute(
+            "SELECT run_id FROM meta_sync_log WHERE job_type='heat_daily' "
+            "AND started_at LIKE ? AND (estimated_cost_usd>0 OR requests_count>0 OR actual_cost_usd>0)",
+            (today + "%",),
+        ).fetchone()
+        quality.check(previous is None, "paid sync already attempted today; use free rebuild-market")
+
     run_id = new_run_id("heat_daily")
     start_sync_log(conn, run_id, "heat_daily", "all", estimated_cost=est_cost)
 
@@ -2008,6 +2086,8 @@ def sync_heat_all(
     written_total = 0
     quar_total = 0
     errors: list[str] = []
+    network_gaps: list[str] = []
+    uncertain_charge = False
     bal_before, free_before = (get_tikhub_balance(api_key) if (api_key and est_cost > 0) else (None, None))
     budget_halted = False
 
@@ -2022,16 +2102,11 @@ def sync_heat_all(
                     errors.append(f"monthly cap ${cap_usd} reached before xhs {e['name']}")
                     break
                 try:
-                    r = sess.post(
-                        TIKHUB_PGY_URL,
-                        json={"search_word": e["search_keyword"]},
-                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                        timeout=30,
-                    )
+                    code, raw = paid_post(TIKHUB_PGY_URL, api_key, body={"search_word": e["search_keyword"]})
                     reqs += 1
-                    if r.status_code == 200:
+                    if code == 200:
                         actual_cost += xhs_unit
-                        payload = r.json()
+                        payload = json.loads(raw)
                         _, digest = archive_raw(data_dir, "xhs_pgy", e["entity_id"], run_id, payload)
                         recs = parse_xhs_pgy_payload(e["entity_id"], payload)
                         if not recs:
@@ -2040,9 +2115,14 @@ def sync_heat_all(
                         written_total += w
                         quar_total += q
                     else:
-                        errors.append(f"xhs {e['name']} HTTP {r.status_code}")
+                        errors.append(f"xhs {e['name']} HTTP {code}")
+                except PaidTransportError as exc:
+                    if exc.sent:
+                        uncertain_charge = True
+                        reqs += 1
+                        actual_cost += xhs_unit
+                    network_gaps.append(f"xhs {e['name']} {yesterday}: {exc}")
                 except Exception as exc:
-                    actual_cost += xhs_unit  # conservative reservation on timeout
                     errors.append(f"xhs {e['name']} err: {exc}")
                 time.sleep(CALL_GAP_S)
 
@@ -2060,16 +2140,14 @@ def sync_heat_all(
                     break
                 kw_csv = ",".join(e["search_keyword"] for e in batch)
                 try:
-                    r = sess.post(
-                        TIKHUB_DY_TREND_URL,
+                    code, raw = paid_post(
+                        TIKHUB_DY_TREND_URL, api_key,
                         params={"keyword_list": kw_csv, "start_date": sd, "end_date": ed, "app_name": "aweme"},
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        timeout=30,
                     )
                     reqs += 1
-                    if r.status_code == 200:
+                    if code == 200:
                         actual_cost += dy_unit
-                        payload = r.json()
+                        payload = json.loads(raw)
                         _, digest = archive_raw(data_dir, "douyin_idx", f"batch{b_idx}", run_id, payload)
                         recs = parse_douyin_trend_payload({e["search_keyword"]: e["entity_id"] for e in batch}, payload)
                         if {r["entity_id"] for r in recs if r["metric"] == "hot_index"} != {e["entity_id"] for e in batch}:
@@ -2078,9 +2156,14 @@ def sync_heat_all(
                         written_total += w
                         quar_total += q
                     else:
-                        errors.append(f"douyin batch {b_idx} ({kw_csv}) HTTP {r.status_code}")
+                        errors.append(f"douyin batch {b_idx} ({kw_csv}) HTTP {code}")
+                except PaidTransportError as exc:
+                    if exc.sent:
+                        uncertain_charge = True
+                        reqs += 1
+                        actual_cost += dy_unit
+                    network_gaps.append(f"douyin batch {b_idx} ({kw_csv}) {yesterday}: {exc}")
                 except Exception as exc:
-                    actual_cost += dy_unit
                     errors.append(f"douyin batch {b_idx} err: {exc}")
                 time.sleep(CALL_GAP_S)
 
@@ -2112,10 +2195,19 @@ def sync_heat_all(
 
     bal_after, free_after = (get_tikhub_balance(api_key) if (api_key and reqs > 0) else (None, None))
     if bal_before is not None and bal_after is not None and bal_before >= bal_after:
-        actual_cost = round(bal_before - bal_after, 4)
+        # A disconnected request can settle after the balance snapshot.
+        delta = round(bal_before - bal_after, 4)
+        actual_cost = max(actual_cost, delta) if uncertain_charge else delta
 
-    status = "budget_halted" if budget_halted else ("partial" if errors else (
-        "quarantined" if quar_total else "success"))
+    if budget_halted:
+        status = "budget_halted"
+    elif errors or len(network_gaps) > 1 or (network_gaps and not written_total):
+        status = "partial"
+    elif network_gaps:
+        status = "degraded"
+    else:
+        status = "quarantined" if quar_total else "success"
+    errors.extend(network_gaps)
     finish_sync_log(
         conn, run_id, status,
         requests_count=reqs,
@@ -2209,18 +2301,19 @@ def main() -> int:
                     dry_run=args.dry_run,
                 )
                 if not args.dry_run:
-                    if res["status"] not in ("success", "quarantined"):
+                    if res["status"] not in ("success", "quarantined", "degraded"):
                         raise RuntimeError(f"heat: {res['status']} {res['errors']}")
+                    if res["status"] == "degraded":
+                        print(f"[heat] degraded: {res['errors']}", file=sys.stderr)
                     res["manifest"] = export_static_v2(conn, cfg, export_dir)
             elif args.cmd == "sync-intraday":
                 res = sync_market_intraday(conn, data_dir, cfg, force=args.force)
             elif args.cmd in ("sync-eod", "rebuild-market"):
-                # Free EOD close + final intraday snapshot + re-export
-                intra = sync_market_intraday(conn, data_dir, cfg, force=True) if args.cmd == "sync-eod" else None
-                mkt_rows = sync_market_daily(conn, cfg, bs_dir)
+                # Never invent a new intraday slot on a late EOD retry.
+                mkt_rows = sync_market_daily(conn, cfg, bs_dir, require_close=args.cmd == "sync-eod")
                 comp_rows = recompute_all_composites(conn, cfg)
                 manifest = export_static_v2(conn, cfg, export_dir)
-                res = {"intraday": intra, "market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}
+                res = {"market_rows": mkt_rows, "composite_rows": comp_rows, "manifest": manifest}
             elif args.cmd == "sync-volume":
                 updated = sync_stock_volumes(conn, cfg, bs_dir)
                 missing = conn.execute("""
@@ -2246,6 +2339,9 @@ def main() -> int:
             failure = new_run_id("pipeline")
             start_sync_log(conn, failure, "pipeline", args.cmd)
             finish_sync_log(conn, failure, "failed", error_summary=str(exc)[:500])
+            if args.cmd == "sync-eod" and isinstance(exc, quality.ClosingPending):
+                print(f"[eod] not published: {exc}", file=sys.stderr)
+                return 75
             raise
         finally:
             conn.close()

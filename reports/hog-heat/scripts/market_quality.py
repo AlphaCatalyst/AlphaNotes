@@ -15,6 +15,10 @@ SINA_DAILY = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.get
 TX_RAW = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline"
 
 
+class ClosingPending(ValueError):
+    """A not-yet-settled batch must not reach SQLite or the public export."""
+
+
 def check(ok, detail):
     if not ok:
         raise ValueError(f"quality: {detail}")
@@ -104,7 +108,7 @@ def fetch_history(session, code, now, archive):
     df = pd.DataFrame(rows).rename(columns={"day": "trade_date", "volume": "volume_shares"})
     for field in ("open", "close", "high", "low", "volume_shares"):
         df[field] = pd.to_numeric(df[field], errors="raise")
-    # EOD is scheduled before Hong Kong closes: a partial HK bar isn't a close.
+    # Morning/manual rebuild: a partial HK bar isn't a close.
     if now.time() < (dt.time(16, 10) if hk else dt.time(15, 5)):
         df = df[df.trade_date != now.date().isoformat()].copy()
     if code.startswith("sh000"):
@@ -161,7 +165,7 @@ def validate_bars(code, bars, now):
     check(previous and math.isclose(close, adj, rel_tol=1e-7), f"{code}: latest QFQ not anchored")
 
 
-def verify_batch(snapshot, quotes, now):
+def verify_batch(snapshot, quotes, now, *, require_close=False):
     """Reject the entire batch before an UPSERT if any series is inconsistent."""
     trading = [r["trade_date"] for r in snapshot["sh000300"]]
     check(len(trading) >= 250, "short benchmark history")
@@ -179,6 +183,17 @@ def verify_batch(snapshot, quotes, now):
             check(dates[-242:] == trading[-242:], f"{code}: incomplete common sessions")
         q = quotes[code]
         stamp = validate_quote(code, q, now)
+        if require_close:
+            # A delayed HK quote may still be pre-auction at 16:20. Check
+            # the exchange timestamp in addition to the wall clock and bar.
+            if (now.time() < dt.time(16, 30) or stamp.date() != now.date()
+                    or stamp.time() < (dt.time(16, 8) if hk else dt.time(15))):
+                raise ClosingPending(f"{code}: closing quote not settled: {stamp}")
+            if dates[-1] < stamp.date().isoformat():
+                raise ClosingPending(f"{code}: quote/day mismatch: {stamp.date()} vs {dates[-1]}")
+            check(q.get("volume_shares") and last.get("volume_shares"), f"{code}: missing volume")
+            if hk:
+                check(q["volume_shares"] == last["volume_shares"], f"{code}: closing volume mismatch")
         if stamp.date() == now.date() and not settled:
             # A forming session can only confirm yesterday's close (except ex dates).
             check(last["trade_date"] < stamp.date().isoformat(), f"{code}: unsettled session")
@@ -191,6 +206,25 @@ def verify_batch(snapshot, quotes, now):
                 math.isclose(q["volume_shares"], last["volume_shares"], rel_tol=0.03, abs_tol=100),
                 f"{code}: volume unit mismatch",
             )
+
+
+HEAT_SERIES = {
+    "xhs_pgy": ("xhs", "xhs_search", "xhs_z"),
+    "douyin_idx": ("douyin", "dy_idx", "dy_z"),
+    "em_rank": ("em", "em_rank", "em_z"),
+}
+
+
+def heat_gaps(entities, day):
+    """Daily observations only; never count unsupported sources or carried scores."""
+    gaps = {key: [] for key in HEAT_SERIES}
+    for e in entities:
+        s = e["series"]
+        i = s["dates"].index(day) if day in s["dates"] else None
+        for key, (mask, field, _) in HEAT_SERIES.items():
+            if e["source_mask"].get(mask) and (i is None or s[field][i] is None):
+                gaps[key].append(e["entity_id"])
+    return gaps
 
 
 def validate_payload(data, cfg, now):
@@ -344,3 +378,23 @@ def validate_payload(data, cfg, now):
         )
     check(not any(len(vals) >= 2 and max(vals) == 0 for vals in dy.values()), "all-zero Douyin")
     check(meta["sources_status"]["douyin_idx"]["latest_date"] == max(dy, default=None), "Douyin watermark")
+    if "heat_observation_date" in meta:
+        published = dt.datetime.fromisoformat(meta["updated_at"])
+        day = meta["heat_observation_date"]
+        check(day == (published.date() - dt.timedelta(days=1)).isoformat(), "heat observation date")
+        gaps = heat_gaps(data["entities"], day)
+        for key, (_, field, _) in HEAT_SERIES.items():
+            info = meta["sources_status"][key]
+            check(info["missing_entities"] == gaps[key], f"{key}: missing entity mismatch")
+            latest = max((d for e in data["entities"] for d, value in zip(dates, e["series"][field])
+                          if value is not None), default=None)
+            check(info["latest_date"] == latest and (not latest or latest <= day), f"{key}: source date")
+            check(not gaps[key] or info["status"] != "ok", f"{key}: undeclared gaps")
+        if day in dates:
+            i = dates.index(day)
+            for e in data["entities"]:
+                s = e["series"]
+                for _, field, z in HEAT_SERIES.values():
+                    check(s[field][i] is not None or s[z][i] is None, f"{field}: fabricated z")
+                count = sum(s[z][i] is not None for _, _, z in HEAT_SERIES.values())
+                check(count >= 2 or s["score"][i] is None, "insufficient observations for score")
