@@ -1,0 +1,1435 @@
+{
+ "description": "上市公司月度生猪销售简报（巨潮资讯公告原文）。头数万头，收入亿元，均价元/公斤；牧原为商品猪口径。",
+ "companies": {
+  "001201.SZ": [
+   {
+    "month": "2025-01",
+    "heads_wan": 9.13,
+    "revenue_yi": 1.39,
+    "price_kg": 16.53,
+    "scope": "生猪合计",
+    "notice_date": "2025-02-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-02-11/1222501586.PDF"
+   },
+   {
+    "month": "2025-02",
+    "heads_wan": 10.09,
+    "revenue_yi": 1.58,
+    "price_kg": 15.86,
+    "scope": "生猪合计",
+    "notice_date": "2025-03-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-03-08/1222742074.PDF"
+   },
+   {
+    "month": "2025-03",
+    "heads_wan": 11.98,
+    "revenue_yi": 1.79,
+    "price_kg": 15.38,
+    "scope": "生猪合计",
+    "notice_date": "2025-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-08/1223020161.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 17.05,
+    "revenue_yi": 2.23,
+    "price_kg": 15.81,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-08/1223489810.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 15.54,
+    "revenue_yi": 2.03,
+    "price_kg": 15.57,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-07/1223800115.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 12.71,
+    "revenue_yi": 1.66,
+    "price_kg": 15.57,
+    "scope": "生猪合计",
+    "notice_date": "2025-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-08/1224090396.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 12.02,
+    "revenue_yi": 1.7,
+    "price_kg": 16.18,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-07/1224413927.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 9.48,
+    "revenue_yi": 1.6,
+    "price_kg": 15.86,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-06/1224640890.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 9.99,
+    "revenue_yi": 1.63,
+    "price_kg": 14.58,
+    "scope": "生猪合计",
+    "notice_date": "2025-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-10/1224703009.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 13.66,
+    "revenue_yi": 1.73,
+    "price_kg": 12.48,
+    "scope": "生猪合计",
+    "notice_date": "2025-11-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-08/1224791997.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 12.81,
+    "revenue_yi": 1.7,
+    "price_kg": 12.53,
+    "scope": "生猪合计",
+    "notice_date": "2025-12-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-06/1224854611.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 13.28,
+    "revenue_yi": 1.71,
+    "price_kg": 12.54,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224923102.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 16.28,
+    "revenue_yi": 2.14,
+    "price_kg": 13.33,
+    "scope": "生猪合计",
+    "notice_date": "2026-02-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-07/1224970218.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 14.19,
+    "revenue_yi": 1.98,
+    "price_kg": 12.31,
+    "scope": "生猪合计",
+    "notice_date": "2026-03-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-07/1224998677.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 17.47,
+    "revenue_yi": 1.93,
+    "price_kg": 10.94,
+    "scope": "生猪合计",
+    "notice_date": "2026-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-04-08/1225081945.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 16.35,
+    "revenue_yi": 1.42,
+    "price_kg": 9.75,
+    "scope": "生猪合计",
+    "notice_date": "2026-05-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-08/1225281465.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 11.79,
+    "revenue_yi": 1.04,
+    "price_kg": 10.55,
+    "scope": "生猪合计",
+    "notice_date": "2026-06-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-09/1225357130.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 12.54,
+    "revenue_yi": 1.52,
+    "price_kg": 10.82,
+    "scope": "生猪合计",
+    "notice_date": "2026-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-07-08/1225413555.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 13.08,
+    "revenue_yi": 1.6,
+    "price_kg": 12.81,
+    "scope": "生猪合计",
+    "notice_date": "2026-08-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-08/1225463903.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 11.4,
+    "revenue_yi": 1.64,
+    "price_kg": 12.16,
+    "scope": "生猪合计",
+    "notice_date": "2026-09-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-08/1225550882.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 12.11,
+    "revenue_yi": 1.77,
+    "price_kg": 11.94,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-10/1225598336.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 12.77,
+    "revenue_yi": 1.88,
+    "price_kg": 11.67,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-07/1225660923.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 16.25,
+    "revenue_yi": 2.09,
+    "price_kg": 10.96,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-08/1225710985.PDF"
+   }
+  ],
+  "002714.SZ": [
+   {
+    "month": "2025-03",
+    "heads_wan": 693.5,
+    "revenue_yi": 127.94,
+    "price_kg": 14.3,
+    "scope": "商品猪",
+    "notice_date": "2025-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-08/1223020387.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 657.3,
+    "revenue_yi": 125.95,
+    "price_kg": 14.66,
+    "scope": "商品猪",
+    "notice_date": "2025-05-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-08/1223489194.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 640.6,
+    "revenue_yi": 122.58,
+    "price_kg": 14.52,
+    "scope": "商品猪",
+    "notice_date": "2025-06-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-06/1223788945.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 701.9,
+    "revenue_yi": 127.99,
+    "price_kg": 14.08,
+    "scope": "商品猪",
+    "notice_date": "2025-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-08/1224091404.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 635.5,
+    "revenue_yi": 116.39,
+    "price_kg": 14.3,
+    "scope": "商品猪",
+    "notice_date": "2025-08-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-06/1224400568.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 700.1,
+    "revenue_yi": 118.5,
+    "price_kg": 13.51,
+    "scope": "商品猪",
+    "notice_date": "2025-09-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-06/1224640987.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 557.3,
+    "revenue_yi": 90.66,
+    "price_kg": 12.88,
+    "scope": "商品猪",
+    "notice_date": "2025-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-10/1224703355.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 707.6,
+    "revenue_yi": 103.31,
+    "price_kg": 11.55,
+    "scope": "商品猪",
+    "notice_date": "2025-11-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-06/1224788383.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 660.2,
+    "revenue_yi": 93.9,
+    "price_kg": 11.56,
+    "scope": "商品猪",
+    "notice_date": "2025-12-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-06/1224853292.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 698.0,
+    "revenue_yi": 96.67,
+    "price_kg": 11.41,
+    "scope": "商品猪",
+    "notice_date": "2026-01-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-06/1224918783.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 700.9,
+    "revenue_yi": 105.66,
+    "price_kg": 12.57,
+    "scope": "商品猪",
+    "notice_date": "2026-02-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-06/1224969408.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 460.3,
+    "revenue_yi": 64.05,
+    "price_kg": 11.59,
+    "scope": "商品猪",
+    "notice_date": "2026-03-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-06/1224998404.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 675.1,
+    "revenue_yi": 86.06,
+    "price_kg": 9.91,
+    "scope": "商品猪",
+    "notice_date": "2026-04-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-04-09/1225085025.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 714.3,
+    "revenue_yi": 85.03,
+    "price_kg": 9.45,
+    "scope": "商品猪",
+    "notice_date": "2026-05-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-07/1225279922.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 688.3,
+    "revenue_yi": 85.65,
+    "price_kg": 9.8,
+    "scope": "商品猪",
+    "notice_date": "2026-06-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-06/1225354982.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 622.7,
+    "revenue_yi": 75.0,
+    "price_kg": 9.69,
+    "scope": "商品猪",
+    "notice_date": "2026-07-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-07-07/1225411958.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 666.1,
+    "revenue_yi": 88.97,
+    "price_kg": 10.64,
+    "scope": "商品猪",
+    "notice_date": "2026-08-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-06/1225460373.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 703.0,
+    "revenue_yi": 92.54,
+    "price_kg": 10.3,
+    "scope": "商品猪",
+    "notice_date": "2026-09-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-08/1225551030.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 642.3,
+    "revenue_yi": 85.2,
+    "price_kg": 10.36,
+    "scope": "商品猪",
+    "notice_date": "2026-10-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-12/1225600460.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 591.3,
+    "revenue_yi": 72.53,
+    "price_kg": 9.64,
+    "scope": "商品猪",
+    "notice_date": "2026-11-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-06/1225660101.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 598.9,
+    "revenue_yi": 68.87,
+    "price_kg": 8.93,
+    "scope": "商品猪",
+    "notice_date": "2026-12-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-08/1225711881.PDF"
+   }
+  ],
+  "002840.SZ": [
+   {
+    "month": "2025-01",
+    "heads_wan": 21.4928,
+    "revenue_yi": 4.0861,
+    "price_kg": 15.7,
+    "scope": "生猪合计",
+    "notice_date": "2025-02-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-02-15/1222544232.PDF"
+   },
+   {
+    "month": "2025-02",
+    "heads_wan": 21.9354,
+    "revenue_yi": 3.5093,
+    "price_kg": 15.01,
+    "scope": "生猪合计",
+    "notice_date": "2025-03-14",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-03-14/1222787638.PDF"
+   },
+   {
+    "month": "2025-03",
+    "heads_wan": 22.8159,
+    "revenue_yi": 3.9221,
+    "price_kg": 14.8,
+    "scope": "生猪合计",
+    "notice_date": "2025-04-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-15/1223092120.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 20.8222,
+    "revenue_yi": 3.7541,
+    "price_kg": 14.8,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-15/1223544920.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 20.0131,
+    "revenue_yi": 3.6092,
+    "price_kg": 14.5,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-13",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-13/1223858704.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 20.0376,
+    "revenue_yi": 3.4793,
+    "price_kg": 14.2,
+    "scope": "生猪合计",
+    "notice_date": "2025-07-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-15/1224162439.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 19.5563,
+    "revenue_yi": 3.3591,
+    "price_kg": 14.5,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-15/1224485834.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 20.5081,
+    "revenue_yi": 3.3772,
+    "price_kg": 13.59,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-13",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-13/1224655740.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 20.2331,
+    "revenue_yi": 3.1869,
+    "price_kg": 12.98,
+    "scope": "生猪合计",
+    "notice_date": "2025-10-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-15/1224710388.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 24.2496,
+    "revenue_yi": 3.3828,
+    "price_kg": 11.4,
+    "scope": "生猪合计",
+    "notice_date": "2025-11-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-12/1224797573.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 24.7441,
+    "revenue_yi": 3.437,
+    "price_kg": 11.5,
+    "scope": "生猪合计",
+    "notice_date": "2025-12-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-12/1224868043.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 24.8319,
+    "revenue_yi": 3.423,
+    "price_kg": 11.37,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-15/1224933118.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 24.6816,
+    "revenue_yi": 4.0269,
+    "price_kg": 12.6,
+    "scope": "生猪合计",
+    "notice_date": "2026-02-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-11/1224974421.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 32.6359,
+    "revenue_yi": 4.704,
+    "price_kg": 11.57,
+    "scope": "生猪合计",
+    "notice_date": "2026-03-14",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-14/1225007885.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 30.3495,
+    "revenue_yi": 3.9553,
+    "price_kg": 10.02,
+    "scope": "生猪合计",
+    "notice_date": "2026-04-14",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-04-14/1225098995.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 25.202,
+    "revenue_yi": 2.931,
+    "price_kg": 9.1,
+    "scope": "生猪合计",
+    "notice_date": "2026-05-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-12/1225289197.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 23.7808,
+    "revenue_yi": 2.658,
+    "price_kg": 9.52,
+    "scope": "生猪合计",
+    "notice_date": "2026-06-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-11/1225362649.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 18.2005,
+    "revenue_yi": 2.1467,
+    "price_kg": 9.58,
+    "scope": "生猪合计",
+    "notice_date": "2026-07-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-07-10/1225416973.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 16.9769,
+    "revenue_yi": 2.246,
+    "price_kg": 10.65,
+    "scope": "生猪合计",
+    "notice_date": "2026-08-14",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-14/1225471237.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 16.5221,
+    "revenue_yi": 2.2037,
+    "price_kg": 10.74,
+    "scope": "生猪合计",
+    "notice_date": "2026-09-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-12/1225560919.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 16.1461,
+    "revenue_yi": 2.1331,
+    "price_kg": 10.63,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-15",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-15/1225604516.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 15.0013,
+    "revenue_yi": 1.9307,
+    "price_kg": 10.11,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-12/1225666727.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 15.5742,
+    "revenue_yi": 1.8741,
+    "price_kg": 9.12,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-14",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-15/1225724155.PDF"
+   }
+  ],
+  "300498.SZ": [
+   {
+    "month": "2025-01",
+    "heads_wan": 289.97,
+    "revenue_yi": 53.49,
+    "price_kg": 15.77,
+    "scope": "生猪合计",
+    "notice_date": "2025-02-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-02-10/1222501893.PDF"
+   },
+   {
+    "month": "2025-02",
+    "heads_wan": 259.83,
+    "revenue_yi": 46.86,
+    "price_kg": 14.96,
+    "scope": "生猪合计",
+    "notice_date": "2025-03-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-03-07/1222741972.PDF"
+   },
+   {
+    "month": "2025-03",
+    "heads_wan": 309.55,
+    "revenue_yi": 54.41,
+    "price_kg": 14.87,
+    "scope": "生猪合计",
+    "notice_date": "2025-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-08/1223029996.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 317.57,
+    "revenue_yi": 55.45,
+    "price_kg": 14.92,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-07/1223489246.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 315.54,
+    "revenue_yi": 53.23,
+    "price_kg": 14.68,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-05/1223786461.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 300.73,
+    "revenue_yi": 49.2,
+    "price_kg": 14.39,
+    "scope": "生猪合计",
+    "notice_date": "2025-07-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-07/1224089801.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 316.48,
+    "revenue_yi": 48.77,
+    "price_kg": 14.58,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-06/1224412869.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 324.57,
+    "revenue_yi": 48.25,
+    "price_kg": 13.9,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-04",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-04/1224640187.pdf"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 332.53,
+    "revenue_yi": 49.75,
+    "price_kg": 13.18,
+    "scope": "生猪合计",
+    "notice_date": "2025-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-09/1224701848.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 389.28,
+    "revenue_yi": 50.48,
+    "price_kg": 11.57,
+    "scope": "生猪合计",
+    "notice_date": "2025-11-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-05/1224788939.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 435.35,
+    "revenue_yi": 51.99,
+    "price_kg": 11.71,
+    "scope": "生猪合计",
+    "notice_date": "2025-12-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-05/1224853078.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 456.29,
+    "revenue_yi": 52.89,
+    "price_kg": 11.6,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224925434.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 296.36,
+    "revenue_yi": 46.98,
+    "price_kg": 12.75,
+    "scope": "生猪合计",
+    "notice_date": "2026-02-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-05/1224969210.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 269.7,
+    "revenue_yi": 39.56,
+    "price_kg": 11.62,
+    "scope": "生猪合计",
+    "notice_date": "2026-03-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-05/1224997022.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 368.28,
+    "revenue_yi": 48.28,
+    "price_kg": 10.11,
+    "scope": "生猪合计",
+    "notice_date": "2026-04-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-04-07/1225081784.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 324.08,
+    "revenue_yi": 38.6,
+    "price_kg": 9.27,
+    "scope": "生猪合计",
+    "notice_date": "2026-05-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-07/1225281835.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 265.27,
+    "revenue_yi": 32.4,
+    "price_kg": 9.7,
+    "scope": "生猪合计",
+    "notice_date": "2026-06-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-05/1225354407.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 257.09,
+    "revenue_yi": 30.78,
+    "price_kg": 9.62,
+    "scope": "生猪合计",
+    "notice_date": "2026-07-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-07-07/1225413558.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 274.21,
+    "revenue_yi": 36.62,
+    "price_kg": 10.8,
+    "scope": "生猪合计",
+    "notice_date": "2026-08-05",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-05/1225458884.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 297.35,
+    "revenue_yi": 40.16,
+    "price_kg": 10.86,
+    "scope": "生猪合计",
+    "notice_date": "2026-09-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-07/1225551380.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 298.83,
+    "revenue_yi": 40.56,
+    "price_kg": 10.75,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-08/1225596194.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 325.72,
+    "revenue_yi": 41.02,
+    "price_kg": 9.78,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-04",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-04/1225657474.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 358.82,
+    "revenue_yi": 42.81,
+    "price_kg": 9.18,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-07/1225710579.PDF"
+   }
+  ],
+  "600975.SH": [
+   {
+    "month": "2025-04",
+    "heads_wan": 40.81,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-10/1223510237.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 38.7,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-10/1223824851.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 37.15,
+    "revenue_yi": null,
+    "price_kg": 14.25,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-10/1224927211.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 35.04,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-09/1224440309.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 34.14,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-10/1224646634.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 43.04,
+    "revenue_yi": null,
+    "price_kg": 13.11,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-10/1224927211.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 61.0,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-11-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-11/1224795523.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 57.55,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-12-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-10/1224860414.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 68.14,
+    "revenue_yi": null,
+    "price_kg": 11.17,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-10/1224927211.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 45.17,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-02-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-11/1224974692.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 33.95,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-03-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-10/1225001409.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 46.79,
+    "revenue_yi": null,
+    "price_kg": 10.08,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-10/1225598820.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 63.94,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-05-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-12/1225291540.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 48.97,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-06-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-11/1225362096.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 37.2,
+    "revenue_yi": null,
+    "price_kg": 9.16,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-10/1225598820.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 57.88,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-08-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-11/1225466105.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 52.23,
+    "revenue_yi": null,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2026-09-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-10/1225555146.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 49.71,
+    "revenue_yi": null,
+    "price_kg": 10.43,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-10/1225598820.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 38.47,
+    "revenue_yi": null,
+    "price_kg": 9.69,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-10/1225662889.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 40.51,
+    "revenue_yi": null,
+    "price_kg": 8.7,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-11/1225717688.PDF"
+   }
+  ],
+  "603477.SH": [
+   {
+    "month": "2025-01",
+    "heads_wan": 25.37,
+    "revenue_yi": 4.83,
+    "price_kg": 15.65,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224922614.PDF"
+   },
+   {
+    "month": "2025-02",
+    "heads_wan": 24.03,
+    "revenue_yi": 4.47,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-03-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-03-08/1222742959.PDF"
+   },
+   {
+    "month": "2025-03",
+    "heads_wan": 33.9,
+    "revenue_yi": 5.93,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-08/1223019114.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 32.86,
+    "revenue_yi": 5.88,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-08/1223490128.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 32.8,
+    "revenue_yi": 5.79,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-10/1223825997.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 41.99,
+    "revenue_yi": 7.42,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-08/1224089991.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 32.41,
+    "revenue_yi": 5.63,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-08/1224425448.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 34.89,
+    "revenue_yi": 5.82,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-09/1224643974.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 35.18,
+    "revenue_yi": 5.77,
+    "price_kg": null,
+    "scope": "生猪合计",
+    "notice_date": "2025-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-10/1224702117.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 45.94,
+    "revenue_yi": 6.87,
+    "price_kg": 11.33,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224922614.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 52.08,
+    "revenue_yi": 7.21,
+    "price_kg": 11.59,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224922614.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 66.64,
+    "revenue_yi": 8.02,
+    "price_kg": 11.76,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-08/1224922614.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 40.44,
+    "revenue_yi": 6.49,
+    "price_kg": 12.71,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 29.74,
+    "revenue_yi": 4.25,
+    "price_kg": 11.28,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 45.68,
+    "revenue_yi": 6.23,
+    "price_kg": 10.1,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 40.71,
+    "revenue_yi": 5.0,
+    "price_kg": 9.0,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 33.92,
+    "revenue_yi": 4.33,
+    "price_kg": 9.37,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 34.32,
+    "revenue_yi": 4.06,
+    "price_kg": 8.92,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 33.98,
+    "revenue_yi": 4.38,
+    "price_kg": 9.96,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 27.9,
+    "revenue_yi": 4.02,
+    "price_kg": 10.98,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 33.5,
+    "revenue_yi": 5.01,
+    "price_kg": 11.05,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-09/1225597009.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 27.77,
+    "revenue_yi": 3.92,
+    "price_kg": 10.11,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-09/1225662741.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 25.72,
+    "revenue_yi": 3.82,
+    "price_kg": 9.99,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-08/1225710566.PDF"
+   }
+  ],
+  "605296.SH": [
+   {
+    "month": "2025-01",
+    "heads_wan": 22.76,
+    "revenue_yi": 3.76,
+    "price_kg": 15.22,
+    "scope": "生猪合计",
+    "notice_date": "2025-02-13",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-02-13/1222523620.PDF"
+   },
+   {
+    "month": "2025-02",
+    "heads_wan": 28.14,
+    "revenue_yi": 4.24,
+    "price_kg": 14.81,
+    "scope": "生猪合计",
+    "notice_date": "2025-03-11",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-03-11/1222757591.PDF"
+   },
+   {
+    "month": "2025-03",
+    "heads_wan": 35.14,
+    "revenue_yi": 5.08,
+    "price_kg": 14.83,
+    "scope": "生猪合计",
+    "notice_date": "2025-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-04-08/1223019309.PDF"
+   },
+   {
+    "month": "2025-04",
+    "heads_wan": 22.73,
+    "revenue_yi": 3.98,
+    "price_kg": 14.68,
+    "scope": "生猪合计",
+    "notice_date": "2025-05-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-05-08/1223488442.PDF"
+   },
+   {
+    "month": "2025-05",
+    "heads_wan": 23.28,
+    "revenue_yi": 4.13,
+    "price_kg": 14.43,
+    "scope": "生猪合计",
+    "notice_date": "2025-06-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-06-07/1223800970.PDF"
+   },
+   {
+    "month": "2025-06",
+    "heads_wan": 21.9,
+    "revenue_yi": 3.85,
+    "price_kg": 14.35,
+    "scope": "生猪合计",
+    "notice_date": "2025-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-07-08/1224089608.PDF"
+   },
+   {
+    "month": "2025-07",
+    "heads_wan": 17.47,
+    "revenue_yi": 3.27,
+    "price_kg": 14.73,
+    "scope": "生猪合计",
+    "notice_date": "2025-08-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-08-07/1224412882.PDF"
+   },
+   {
+    "month": "2025-08",
+    "heads_wan": 16.64,
+    "revenue_yi": 2.85,
+    "price_kg": 13.87,
+    "scope": "生猪合计",
+    "notice_date": "2025-09-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-09-08/1224643166.PDF"
+   },
+   {
+    "month": "2025-09",
+    "heads_wan": 22.9,
+    "revenue_yi": 3.64,
+    "price_kg": 12.82,
+    "scope": "生猪合计",
+    "notice_date": "2025-10-10",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-10-10/1224702213.PDF"
+   },
+   {
+    "month": "2025-10",
+    "heads_wan": 33.54,
+    "revenue_yi": 4.08,
+    "price_kg": 11.04,
+    "scope": "生猪合计",
+    "notice_date": "2025-11-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-11-08/1224791835.PDF"
+   },
+   {
+    "month": "2025-11",
+    "heads_wan": 31.51,
+    "revenue_yi": 4.13,
+    "price_kg": 11.44,
+    "scope": "生猪合计",
+    "notice_date": "2025-12-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2025-12-06/1224852718.PDF"
+   },
+   {
+    "month": "2025-12",
+    "heads_wan": 31.41,
+    "revenue_yi": 4.28,
+    "price_kg": 11.08,
+    "scope": "生猪合计",
+    "notice_date": "2026-01-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-01-07/1224921127.PDF"
+   },
+   {
+    "month": "2026-01",
+    "heads_wan": 29.53,
+    "revenue_yi": 4.61,
+    "price_kg": 12.03,
+    "scope": "生猪合计",
+    "notice_date": "2026-02-12",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-02-12/1224976384.PDF"
+   },
+   {
+    "month": "2026-02",
+    "heads_wan": 20.54,
+    "revenue_yi": 3.03,
+    "price_kg": 11.2,
+    "scope": "生猪合计",
+    "notice_date": "2026-03-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-03-07/1224998793.PDF"
+   },
+   {
+    "month": "2026-03",
+    "heads_wan": 31.66,
+    "revenue_yi": 4.09,
+    "price_kg": 9.82,
+    "scope": "生猪合计",
+    "notice_date": "2026-04-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-04-08/1225081441.PDF"
+   },
+   {
+    "month": "2026-04",
+    "heads_wan": 31.8,
+    "revenue_yi": 3.57,
+    "price_kg": 8.65,
+    "scope": "生猪合计",
+    "notice_date": "2026-05-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-05-07/1225278308.PDF"
+   },
+   {
+    "month": "2026-05",
+    "heads_wan": 30.84,
+    "revenue_yi": 3.63,
+    "price_kg": 9.12,
+    "scope": "生猪合计",
+    "notice_date": "2026-06-06",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-06-06/1225353543.PDF"
+   },
+   {
+    "month": "2026-06",
+    "heads_wan": 28.03,
+    "revenue_yi": 3.24,
+    "price_kg": 9.06,
+    "scope": "生猪合计",
+    "notice_date": "2026-07-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-07-08/1225412750.PDF"
+   },
+   {
+    "month": "2026-07",
+    "heads_wan": 30.09,
+    "revenue_yi": 4.11,
+    "price_kg": 10.55,
+    "scope": "生猪合计",
+    "notice_date": "2026-08-07",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-08-07/1225461032.PDF"
+   },
+   {
+    "month": "2026-08",
+    "heads_wan": 33.64,
+    "revenue_yi": 4.68,
+    "price_kg": 10.62,
+    "scope": "生猪合计",
+    "notice_date": "2026-09-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-09-08/1225550507.PDF"
+   },
+   {
+    "month": "2026-09",
+    "heads_wan": 24.28,
+    "revenue_yi": 3.44,
+    "price_kg": 10.46,
+    "scope": "生猪合计",
+    "notice_date": "2026-10-13",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-10-13/1225601321.PDF"
+   },
+   {
+    "month": "2026-10",
+    "heads_wan": 42.84,
+    "revenue_yi": 5.91,
+    "price_kg": 9.83,
+    "scope": "生猪合计",
+    "notice_date": "2026-11-09",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-11-10/1225662868.PDF"
+   },
+   {
+    "month": "2026-11",
+    "heads_wan": 17.45,
+    "revenue_yi": 2.43,
+    "price_kg": 9.56,
+    "scope": "生猪合计",
+    "notice_date": "2026-12-08",
+    "source": "https://static.cninfo.com.cn/finalpage/2026-12-09/1225713197.PDF"
+   }
+  ]
+ },
+ "status": {
+  "002714.SZ": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "001201.SZ": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "300498.SZ": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "605296.SH": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "603477.SH": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "002840.SZ": "parser check 2026-09 ok; added ['2026-10', '2026-11']",
+  "600975.SH": "parser check 2026-09 ok; added ['2026-10', '2026-11']"
+ },
+ "missing": {
+  "02419.HK": "港股无逐月销售公告，按缺失处理"
+ }
+}

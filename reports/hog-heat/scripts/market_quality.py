@@ -11,12 +11,30 @@ import pandas as pd
 
 
 BENCHMARKS = {"sse": "sh.000001", "hs300": "sh.000300", "hog_sector": "sz.159865"}
+EXCHANGES = {"sz", "sh", "bj", "hk"}
+CORE_UNIVERSE = {
+    "002714.SZ", "001201.SZ", "300498.SZ", "605296.SH", "02419.HK", "603477.SH", "002840.SZ", "600975.SH",
+    "SECTOR_HOG", "SECTOR_PRICE",
+}
+MIN_EXT_BARS = 120
 SINA_DAILY = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
 TX_RAW = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline"
 
 
 class ClosingPending(ValueError):
     """A not-yet-settled batch must not reach SQLite or the public export."""
+
+
+def max_move(code):
+    """Daily price-limit envelope (percent) by board; validation never loosens beyond the rule."""
+    code = code.replace(".", "")
+    if code.startswith("hk"):
+        return 60
+    if code.startswith("bj"):
+        return 31
+    if code[2:5] in ("300", "301", "688", "689"):
+        return 21
+    return 15
 
 
 def check(ok, detail):
@@ -46,8 +64,21 @@ def validate_quote(code, quote, now, *, intraday=False):
     p, prev, pct = quote.get("price"), quote.get("prev_close"), quote.get("pct_chg")
     check(p and prev and p > 0 and prev > 0 and pct is not None, f"{code}: invalid quote")
     check(abs(100 * (p / prev - 1) - pct) < 0.03, f"{code}: inconsistent change")
-    check(abs(pct) < (60 if code.startswith("hk") else 15), f"{code}: suspicious change")
+    check(abs(pct) < max_move(code), f"{code}: suspicious change")
     return stamp
+
+
+def em_rank_code(e):
+    """EastMoney popularity ranks key some boards differently from F10 (e.g. BJ stocks use SZ)."""
+    return e.get("em_rank_code") or e["em_code"]
+
+
+def is_core(e):
+    return e.get("pool", "core") == "core"
+
+
+def report_period_ok(period):
+    return bool(re.fullmatch(r"20\d{2}(Q1|H1|Q3|FY)", period or ""))
 
 
 def validate_config(cfg):
@@ -59,33 +90,54 @@ def validate_config(cfg):
         check(e["entity_id"] not in ids, "duplicate entity")
         ids.add(e["entity_id"])
         sym = e["symbol"]
+        check(e.get("pool", "core") in {"core", "ext"}, f"{sym}: pool")
         check(e["tx_quote_code"] == sym.replace(".", ""), f"{sym}: quote code")
         if e["entity_type"] == "sector_kw":
             check(sym == BENCHMARKS["hog_sector"] and not e["source_mask"]["em"], "sector mapping")
             continue
         exchange, code = sym.split(".")
+        check(exchange in EXCHANGES, f"{sym}: exchange")
         hk = exchange == "hk"
         check(e["entity_id"] == f"{code}.{exchange.upper()}", f"{sym}: entity code")
         check(e["currency"] == ("HKD" if hk else "CNY"), f"{sym}: currency")
-        check(e["em_code"] == ("HK|" + code if hk else exchange.upper() + code), f"{sym}: rank code")
+        check(e["em_code"] == ("HK|" + code if hk else exchange.upper() + code), f"{sym}: F10 code")
+        check(re.fullmatch(r"(SZ|SH|BJ)\d{6}|HK\|\d{5}", em_rank_code(e) or ""), f"{sym}: rank code")
+        check(is_core(e) or not (e["source_mask"]["xhs"] or e["source_mask"]["douyin"]),
+              f"{sym}: paid social sources are limited to the core pool")
         f = e["fundamentals"]
         bvps = f["bvps_cny" if hk else "bvps_local"]
+        check(report_period_ok(f.get("report_period")), f"{sym}: report period")
         check(
             0 <= f["debt_ratio"] <= 1
-            and f["run_rate_heads_wan"] > 0
             and f["total_shares_yi"] > 0
-            and 0 < f["parent_share"] <= 1
-            and math.isfinite(f["net_debt_yi"]),
+            and (f.get("net_debt_yi") is None or math.isfinite(f["net_debt_yi"])),
             f"{sym}: fundamentals",
         )
+        if is_core(e):
+            check(
+                (f.get("run_rate_heads_wan") or 0) > 0 and 0 < (f.get("parent_share") or 0) <= 1
+                and math.isfinite(f.get("net_debt_yi") or math.nan),
+                f"{sym}: core fundamentals",
+            )
+        rev = e.get("hog_revenue") or {}
+        share = rev.get("share")
+        check(share is None or (0 <= share <= 1 and rev.get("period") and rev.get("source")),
+              f"{sym}: hog revenue share")
+        check(share is not None or rev.get("reason"), f"{sym}: missing revenue share needs a reason")
+        common_equity = f["parent_equity_yi"] - (f.get("other_equity_tools_yi") or 0.0)
         check(
-            math.isclose(bvps * f["total_shares_yi"], f["parent_equity_yi"], rel_tol=0.01),
+            common_equity > 0 and math.isclose(bvps * f["total_shares_yi"], common_equity, rel_tol=0.01),
             f"{sym}: BVPS/share units",
         )
-    check(len(ids) == 9 and sum(e["entity_type"] == "stock" for e in cfg["entities"]) == 7, "universe")
+    check(CORE_UNIVERSE <= ids, "core universe")
+    check({e["entity_id"] for e in cfg["entities"] if is_core(e)} == CORE_UNIVERSE, "core pool membership")
+    basket = cfg.get("hog_basket")
+    if basket:
+        stocks = {e["entity_id"] for e in cfg["entities"] if e["entity_type"] == "stock" and e["currency"] == "CNY"}
+        check(set(basket["members"]) <= stocks and len(basket["members"]) >= basket["min_members"], "hog basket")
 
 
-def fetch_history(session, code, now, archive):
+def fetch_history(session, code, now, archive, *, min_bars=250):
     """Sina CN raw bar volumes are shares, Tencent HK raw volumes are shares too.
 
     Never convert a vendor's additive HFQ prices back to QFQ via a ratio.
@@ -104,7 +156,7 @@ def fetch_history(session, code, now, archive):
         r.raise_for_status()
         rows = r.json()
     archive(code, rows)
-    check(isinstance(rows, list) and len(rows) >= 250, f"{code}: short daily response")
+    check(isinstance(rows, list) and len(rows) >= min_bars, f"{code}: short daily response")
     df = pd.DataFrame(rows).rename(columns={"day": "trade_date", "volume": "volume_shares"})
     for field in ("open", "close", "high", "low", "volume_shares"):
         df[field] = pd.to_numeric(df[field], errors="raise")
@@ -156,7 +208,7 @@ def validate_bars(code, bars, now):
         if previous is not None:
             pct = (adj / previous - 1) * 100
             check(
-                abs(pct) < (60 if code.startswith("hk") else 15)
+                abs(pct) < max_move(code)
                 and bar["pct_chg"] is not None
                 and abs(pct - bar["pct_chg"]) < 0.025,
                 f"{code} {day}: adjustment/change discontinuity {pct:.3f}%",
@@ -165,7 +217,7 @@ def validate_bars(code, bars, now):
     check(previous and math.isclose(close, adj, rel_tol=1e-7), f"{code}: latest QFQ not anchored")
 
 
-def verify_batch(snapshot, quotes, now, *, require_close=False):
+def verify_batch(snapshot, quotes, now, *, require_close=False, ext_codes=frozenset()):
     """Reject the entire batch before an UPSERT if any series is inconsistent."""
     trading = [r["trade_date"] for r in snapshot["sh000300"]]
     check(len(trading) >= 250, "short benchmark history")
@@ -176,10 +228,14 @@ def verify_batch(snapshot, quotes, now, *, require_close=False):
         last = rows[-1]
         dates = [r["trade_date"] for r in rows]
         check(
-            len(rows) >= 250 and (now.date() - dt.date.fromisoformat(dates[-1])).days <= 12,
+            len(rows) >= (MIN_EXT_BARS if code in ext_codes else 250)
+            and (now.date() - dt.date.fromisoformat(dates[-1])).days <= 12,
             f"{code}: stale history",
         )
-        if not hk:
+        if code in ext_codes:
+            # Extended-pool names may be suspended, but never trade on a mainland holiday.
+            check(set(dates[-242:]) <= set(trading), f"{code}: sessions outside the mainland calendar")
+        elif not hk:
             check(dates[-242:] == trading[-242:], f"{code}: incomplete common sessions")
         q = quotes[code]
         stamp = validate_quote(code, q, now)
@@ -227,6 +283,48 @@ def heat_gaps(entities, day):
     return gaps
 
 
+def validate_macro(macro, now):
+    """Independent invariants for the #23 macro block. Returns problems instead of raising so a
+    macro failure removes only the macro panes, never the heat/market publication."""
+    problems = []
+    today = now.date().isoformat()
+    try:
+        sow = macro["sow"]["points"] if isinstance(macro["sow"], dict) else macro["sow"]
+        months = [p["month"] for p in sow]
+        if months != sorted(set(months)):
+            problems.append("sow months not increasing")
+        for p in sow:
+            if not 3000 <= p["value_wan"] <= 4500:
+                problems.append(f"sow {p['month']}: {p['value_wan']} 万头 is not a national stock")
+            if p["kind"] not in ("official", "estimate"):
+                problems.append(f"sow {p['month']}: kind")
+            if p["kind"] == "official" and (p["month"][5:7] not in ("03", "06", "09", "12") or p["anchor_month"] != p["month"]):
+                problems.append(f"sow {p['month']}: official point off a quarter end")
+            if p["kind"] == "estimate" and not (p["anchor_month"] < p["month"]):
+                problems.append(f"sow {p['month']}: anchor after estimate")
+            if not p["published_at"] or p["published_at"] > today:
+                problems.append(f"sow {p['month']}: publish date")
+        spot = macro["spot"]
+        days = [p["date"] for p in spot]
+        if days != sorted(set(days)) or (days and days[-1] > today):
+            problems.append("spot dates")
+        if any(not 4 <= p["price"] <= 40 for p in spot):
+            problems.append("spot price outside 4-40 元/kg")
+        fut = macro["futures"]
+        for c in fut["curve"]:
+            if not 4000 <= c["close"] <= 40000 or c["date"] > today:
+                problems.append(f"futures {c['contract']}")
+        main_days = [p["date"] for p in fut["main"]]
+        if main_days != sorted(set(main_days)) or any(not 4000 <= p["close"] <= 40000 for p in fut["main"]):
+            problems.append("futures main series")
+        anchor = fut.get("anchor_2027")
+        if anchor and not 4 <= anchor["simple_mean_kg"] <= 40:
+            problems.append("futures 2027 anchor")
+    except (KeyError, TypeError, ValueError) as exc:
+        problems.append(f"macro schema: {exc!r}")
+    return problems
+
+
 def validate_payload(data, cfg, now):
     """Independently recompute invariants on the *serialized* public values."""
     validate_config(cfg)
@@ -253,7 +351,41 @@ def validate_payload(data, cfg, now):
         for n in (1, 5, 20):
             check(abs((chain[-1] / chain[-1 - n] - 1) * 100 - b[f"pct_{n}d"]) < 0.02, f"{key}: {n}D")
     check(bench["is_trading_day"] == [v is not None for v in bench["hs300"]["adj_close"]], "session flags")
-    expected = {e["entity_id"]: e for e in cfg["entities"]}
+    hb = bench["hog_basket"]
+    check(len(hb["level"]) == len(dates) and set(hb["members"]) == set(cfg["hog_basket"]["members"]), "hog basket")
+    check(all((v is None) or bench["is_trading_day"][i] for i, v in enumerate(hb["level"])), "hog basket sessions")
+    check(hb["latest_date"] == meta["market_date"], "hog basket date")
+    stocks = {e["entity_id"]: e for e in cfg["entities"] if e["entity_type"] == "stock"}
+    universe = data["universe"]
+    check([u["entity_id"] for u in universe] == [e["entity_id"] for e in sorted(stocks.values(), key=lambda x: x["display_order"])],
+          "universe membership")
+    for u in universe:
+        e, f = stocks[u["entity_id"]], stocks[u["entity_id"]]["fundamentals"]
+        rev = e.get("hog_revenue") or {}
+        uid = u["entity_id"]
+        check(u["hog_rev_share"] == rev.get("share") and u["report_period"] == f["report_period"]
+              and u["pool"] == e.get("pool", "core"), f"{uid}: universe passthrough")
+        if u["close"] is None:
+            check(u["pb"] is None and u["mcap_yi_cny"] is None and u["price_date"] is None, f"{uid}: missing price")
+        else:
+            fx = meta["hkd_cny_rate"] if e["currency"] == "HKD" else 1.0
+            check(abs(u["pb"] - u["close"] * fx / (f.get("bvps_cny") or f["bvps_local"])) < 0.002
+                  and abs(u["mcap_yi_cny"] - u["close"] * fx * f["total_shares_yi"]) < 0.01
+                  and u["price_date"] <= now.date().isoformat(), f"{uid}: universe valuation")
+            if e["currency"] == "CNY":
+                check(u["price_date"] <= meta["market_date"]
+                      and u["price_stale"] == (u["price_date"] < meta["market_date"]), f"{uid}: universe price date")
+        check((u["ret_20d"] is None) == (u["ret_start"] is None), f"{uid}: universe return window")
+        check(u["rs_20d_basket"] is None or u["ret_20d"] is not None, f"{uid}: universe relative strength")
+        if u["em_rank"] is not None:
+            check(1 <= u["em_rank"] <= u["em_pool_size"] and abs(u["em_pct"] - u["em_rank"] / u["em_pool_size"]) < 1e-4
+                  and u["em_date"] < now.date().isoformat(), f"{uid}: universe rank")
+    note = meta["research_note"]
+    check(note["as_of"] <= now.date().isoformat() and note["sources"] and note["invalidation"], "research note")
+    if data.get("macro") is not None:
+        problems = validate_macro(data["macro"], now)
+        check(not problems, "macro: " + "; ".join(problems))
+    expected = {e["entity_id"]: e for e in cfg["entities"] if is_core(e)}
     check(
         len(data["entities"]) == len(expected)
         and {e["entity_id"] for e in data["entities"]} == set(expected),
@@ -271,6 +403,11 @@ def validate_payload(data, cfg, now):
             f"{code}: config",
         )
         check(s["dates"] == dates and all(len(arr) == len(dates) for arr in s.values()), f"{code}: alignment")
+        sales = e.get("monthly_sales", [])
+        months = [r["month"] for r in sales]
+        check(months == sorted(set(months)) and all(
+            r["heads_wan"] and r["heads_wan"] > 0 and r["notice_date"][:7] > r["month"]
+            and r["source"].startswith("https://static.cninfo.com.cn/") for r in sales), f"{code}: monthly sales")
         for i, day in enumerate(dates):
             score, h, rank = s["score"][i], s["h"][i], s["em_rank"][i]
             check(
@@ -306,20 +443,34 @@ def validate_payload(data, cfg, now):
                     and abs(latest["em_rank"] / latest["em_pool_size"] - latest["em_pct_rank"]) < 0.0001,
                     f"{code}: rank pool",
                 )
+        for i in range(len(dates)):
+            h, mask, rel = s["h"][i], s["mask"][i], s["release"][i]
+            check((h is None) == (rel is None) and (h is None or bin(mask).count("1") >= 2), f"{code}: mask {dates[i]}")
+            check(mask is None or mask & ~e["full_mask"] == 0, f"{code}: unsupported source in mask {dates[i]}")
+            if h is not None:
+                parts = [s[k][i] for k in ("contrib_xhs", "contrib_dy", "contrib_em") if s[k][i] is not None]
+                check(len(parts) == bin(mask).count("1") and abs(sum(parts) - h) < 0.03, f"{code}: contributions {dates[i]}")
+                check(s["first_avail"][i] and s["first_avail"][i][:10] > dates[i], f"{code}: first release {dates[i]}")
         if e["entity_type"] != "stock":
             check(
                 s["close"] == bench["hog_sector"]["close"] and latest["rs_20d_sector"] is None, "ETF mapping"
             )
             continue
         valid = [i for i, v in enumerate(s["adj_close"]) if v is not None]
-        check(len(valid) >= 200 and dates[valid[-1]] == latest["price_date"], f"{code}: short history")
+        ext = e.get("pool") == "ext"
+        check(len(valid) >= (MIN_EXT_BARS if ext else 200) and dates[valid[-1]] == latest["price_date"],
+              f"{code}: short history")
         check(
             latest["close"] == s["close"][valid[-1]] == s["adj_close"][valid[-1]]
             and latest["pct_1d"] == s["pct_chg"][valid[-1]],
             f"{code}: price date mismatch",
         )
-        if not code.startswith("hk"):
+        if ext:
+            check(all(bench["is_trading_day"][i] for i in valid), f"{code}: sessions outside the calendar")
+        elif not code.startswith("hk"):
             check(valid == [i for i, flag in enumerate(bench["is_trading_day"]) if flag], f"{code}: sessions")
+        else:
+            check(valid == [i for i, flag in enumerate(bench["is_trading_day_hk"]) if flag], f"{code}: HK sessions")
         intra = e.get("intraday_last")
         if intra:
             check(
@@ -351,18 +502,23 @@ def validate_payload(data, cfg, now):
         for i, j in zip(valid, valid[1:]):
             change = (s["adj_close"][j] / s["adj_close"][i] - 1) * 100
             check(
-                abs(change) < (60 if code.startswith("hk") else 15) and abs(change - s["pct_chg"][j]) < 0.05,
+                abs(change) < max_move(code) and abs(change - s["pct_chg"][j]) < 0.05,
                 f"{code}: QFQ break {dates[j]}",
             )
-        for key, field in (("hog_sector", "rs_20d_sector"), ("hs300", "rs_20d_hs300")):
-            b = bench[key]["adj_close"]
+        basket = s.get("basket_ex_self", bench["hog_basket"]["level"])
+        check(e["in_hog_basket"] == (e["entity_id"] in bench["hog_basket"]["members"]), f"{code}: basket membership")
+        for b, field, start, end in (
+            (bench["hog_sector"]["adj_close"], "rs_20d_sector", "rs_start", "rs_end"),
+            (bench["hs300"]["adj_close"], "rs_20d_hs300", "rs_start", "rs_end"),
+            (basket, "rs_20d_basket", "rs_basket_start", "rs_basket_end"),
+        ):
             common = [i for i in valid if b[i] is not None]
             x, y = common[-21], common[-1]
             rs = (s["adj_close"][y] / s["adj_close"][x]) / (b[y] / b[x]) - 1
             check(
                 abs(rs - latest[field]) < 0.0002
-                and latest["rs_start"] == dates[x]
-                and latest["rs_end"] == dates[y],
+                and latest[start] == dates[x]
+                and latest[end] == dates[y],
                 f"{code}: {field} inconsistent",
             )
         f, v = config["fundamentals"], e["valuation"]
@@ -372,10 +528,23 @@ def validate_payload(data, cfg, now):
         check(
             abs(v["mcap_yi_cny"] - cap) < 0.015
             and abs(v["pb_latest"] - pb) < 0.01
-            and abs(v["ev_yi_cny"] - cap - f["net_debt_yi"]) < 0.015
-            and abs(v["ev_per_head_yuan"] - (cap + f["net_debt_yi"]) * 1e4 / f["run_rate_heads_wan"]) < 1,
+            and v["report_period"] == f["report_period"]
+            and v["notice_date"] == f["notice_date"]
+            and v["price_date"] == latest["price_date"],
             f"{code}: valuation",
         )
+        if f.get("net_debt_yi") is not None:
+            check(abs(v["ev_yi_cny"] - cap - f["net_debt_yi"]) < 0.015, f"{code}: EV")
+        if f.get("net_debt_yi") is not None and f.get("run_rate_heads_wan"):
+            check(abs(v["ev_per_head_yuan"] - (cap + f["net_debt_yi"]) * 1e4 / f["run_rate_heads_wan"]) < 1,
+                  f"{code}: EV per head")
+        if f.get("cost_latest_kg") is not None and f.get("cost_month"):
+            y, m = map(int, f["cost_month"].split("-"))
+            month_end = dt.date(y + m // 12, m % 12 + 1, 1) - dt.timedelta(days=1)
+            stale = (dt.date.fromisoformat(meta["market_date"]) - month_end).days > 90
+            check(v["cost_stale"] == stale, f"{code}: cost staleness")
+        elif f.get("cost_latest_kg") is not None:
+            check(v["cost_stale"] is True, f"{code}: undated cost must be marked stale")
     check(not any(len(vals) >= 2 and max(vals) == 0 for vals in dy.values()), "all-zero Douyin")
     check(meta["sources_status"]["douyin_idx"]["latest_date"] == max(dy, default=None), "Douyin watermark")
     if "heat_observation_date" in meta:
