@@ -817,6 +817,7 @@
         <button class="icon-btn" id="viewBack" type="button" title="回到上一个时间窗口" disabled>↶ 上一视图</button>
         <button class="icon-btn" id="viewReset" type="button" title="回到默认 3 个月窗口">⟲ 初始区间</button>
       </span>
+      <span class="small muted" id="navSubject"></span>
       <span class="mono" id="navHint">滑块：拖把手截区间 · 拖中间平移 · 双击重置 · Ctrl/⌘ + 滚轮以光标为中心缩放</span>
     </div>
     <div class="nav-wrap" id="navChartWrap">
@@ -1063,6 +1064,7 @@
     modeToast: "",
     drillStash: null,   // multi-stock view saved when drilling into one stock's K-line
     focusEid: null,     // legend/chip highlight, also the drill-down target
+    navEid: null,       // navigator preview subject, kept while it stays selected
     cursorIdx: null,    // keyboard-selected trading day (absolute index)
     tier2Open: true,
     sortKey: null,
@@ -1720,6 +1722,15 @@
   }
 
   function renderNavigator(ent, allDates, s0, s1) {
+    // The preview subject stays pinned while it is selected, so adding or reordering stocks never swaps it silently.
+    const selStocks = getSelectedEntities().filter(e => e.entity_type === "stock");
+    const pinnedNav = selStocks.find(e => e.entity_id === state.navEid);
+    if (pinnedNav) ent = pinnedNav;
+    else if (selStocks.length) { ent = selStocks[0]; state.navEid = ent.entity_id; }
+    const navLbl = document.getElementById("navSubject");
+    if (navLbl) navLbl.textContent = ent.entity_type === "stock"
+      ? `缩略图：${ent.name} 前复权收盘价（全区间）`
+      : "缩略图：养殖 ETF 复权收盘价（全区间）";
     const totalN = allDates.length;
     const narrow = window.matchMedia("(max-width: 640px)").matches;
     const W = narrow ? 470 : 1060, H = 56, padL = narrow ? 50 : 56, padR = narrow ? 12 : 24, topY = 6, botY = 40;
