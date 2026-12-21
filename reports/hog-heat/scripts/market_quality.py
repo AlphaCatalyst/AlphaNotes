@@ -364,7 +364,9 @@ def validate_payload(data, cfg, now):
         rev = e.get("hog_revenue") or {}
         uid = u["entity_id"]
         check(u["hog_rev_share"] == rev.get("share") and u["report_period"] == f["report_period"]
-              and u["pool"] == e.get("pool", "core"), f"{uid}: universe passthrough")
+              and u["pool"] == e.get("pool", "core")
+              and u["parent_equity_yi"] == f.get("parent_equity_yi")
+              and u["other_equity_tools_yi"] == f.get("other_equity_tools_yi"), f"{uid}: universe passthrough")
         if u["close"] is None:
             check(u["pb"] is None and u["mcap_yi_cny"] is None and u["price_date"] is None, f"{uid}: missing price")
         else:

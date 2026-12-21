@@ -169,7 +169,7 @@ def test_peak_on_closed_day_has_no_same_day_return():
 
 @pytest.mark.parametrize("problem", [
     "rs", "basket_rs", "vol", "rank", "ohlc", "fx", "score", "date", "mcap", "benchmark", "first_release",
-    "mask", "contrib", "universe_pb", "universe_share", "sales", "note", "macro", "cost_stale", "avail",
+    "mask", "contrib", "universe_pb", "universe_share", "universe_equity", "sales", "note", "macro", "cost_stale", "avail",
 ])
 def test_reject_corrupted_snapshot(replayed, cfg, problem):
     _, original = replayed
@@ -209,6 +209,8 @@ def test_reject_corrupted_snapshot(replayed, cfg, problem):
         data["universe"][0]["pb"] *= 1.05
     elif problem == "universe_share":
         data["universe"][0]["hog_rev_share"] = 0.99
+    elif problem == "universe_equity":
+        data["universe"][0]["other_equity_tools_yi"] = None
     elif problem == "sales":
         e["monthly_sales"][-1]["notice_date"] = e["monthly_sales"][-1]["month"] + "-15"
     elif problem == "note":
@@ -361,3 +363,31 @@ def test_cost_age_and_staleness():
     assert v.cost_is_stale({"cost_latest_kg": 12.0, "cost_month": "2026-08"}, "2026-12-17")
     assert v.cost_is_stale({"cost_latest_kg": 12.0}, "2026-12-17")
     assert not v.cost_is_stale({"cost_latest_kg": None}, "2026-12-17")
+
+
+def test_free_rebuild_never_calls_paid_endpoints(cfg, tmp_path, monkeypatch):
+    calls = []
+
+    def fake_sync(conn, data_dir, cfg_, api_key, *_a, **kw):
+        assert api_key is None and kw["skip_xhs"] and kw["skip_douyin"]
+        try:
+            v.paid_post("https://api.tikhub.io/x", "k", body={})
+        except RuntimeError as exc:
+            calls.append(str(exc))
+        v.recompute_all_composites(conn, cfg_)
+        return {"paid_requests": 0, "errors": [], "ext_warnings": []}
+
+    monkeypatch.setenv("TIKHUB_API_KEY", "should-be-dropped")
+    monkeypatch.setattr(v, "sync_heat_all", fake_sync)
+    monkeypatch.setattr(v, "paid_post", v.paid_post)
+    monkeypatch.setattr(v, "get_tikhub_balance", v.get_tikhub_balance)
+    out = replay.free_rebuild(tmp_path, cfg, macro_builder=lambda *_: replay.load_macro_fixture())
+    assert calls == ["paid endpoint called during free rebuild"]
+    assert "TIKHUB_API_KEY" not in __import__("os").environ
+    assert len(out["payload"]["universe"]) == 33
+
+
+def test_free_rebuild_refuses_published_dir(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["replay.py", "free-rebuild", "--out", str(v.DEFAULT_EXPORT_DIR)])
+    with pytest.raises(ValueError, match="published data directory"):
+        replay.main()

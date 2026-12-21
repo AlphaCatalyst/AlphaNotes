@@ -1550,8 +1550,13 @@ def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: s
             "em_date": rank["rank"][0] if em_ok else None,
             "em_pool_type": ent.get("em_pool_type"),
             "report_period": f["report_period"],
+            "report_date": f.get("report_date"),
             "notice_date": f["notice_date"],
+            "audit_status": f.get("audit_status"),
+            "source_title": f.get("source_title"),
             "verify_source": f.get("verify_source"),
+            "parent_equity_yi": f.get("parent_equity_yi"),
+            "other_equity_tools_yi": f.get("other_equity_tools_yi"),
             "bvps": _r(bvps, 4),
             "debt_ratio": f["debt_ratio"],
             "net_debt_yi": f.get("net_debt_yi"),
@@ -1562,6 +1567,7 @@ def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: s
             "hog_rev_reason": rev.get("reason"),
             "hog_rev_reference_label": rev.get("reference_label"),
             "hog_rev_reference_share": rev.get("reference_share"),
+            "hog_rev_basis": rev.get("basis"),
         })
     return rows
 

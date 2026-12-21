@@ -17,6 +17,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -194,13 +195,54 @@ def replay_export(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = Non
     return json.loads((tmp / "export" / "heat-v2.json").read_bytes())
 
 
+def free_rebuild(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = None,
+                 macro_builder=None) -> dict[str, Any]:
+    """Snapshot heat history + live free sources (Sina/Tencent daily, EastMoney rank, macro) into `tmp`.
+
+    Paid endpoints are replaced by a hard failure, so a regression cannot spend money.
+    """
+    os.environ.pop("TIKHUB_API_KEY", None)
+
+    def _blocked(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("paid endpoint called during free rebuild")
+
+    v.paid_post = _blocked
+    v.get_tikhub_balance = _blocked
+    snap = json.loads((snapshot or v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
+    conn = v.open_db(tmp / "db" / "pig_heat.sqlite3")
+    try:
+        seed_from_snapshot(conn, cfg, snap, json.loads(FREE_FIXTURE.read_bytes()))
+        res = v.sync_heat_all(conn, tmp, cfg, None, None, skip_xhs=True, skip_douyin=True)
+        quality.check(res["paid_requests"] == 0 and not res["errors"], f"free rebuild: {res['errors']}")
+        v.export_static_v2(conn, cfg, tmp / "export", macro_builder=macro_builder or v.default_macro_builder)
+    finally:
+        conn.close()
+    payload = json.loads((tmp / "export" / "heat-v2.json").read_bytes())
+    return {"sync": res, "payload": payload}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["fetch-fixture"])
+    ap.add_argument("cmd", choices=["fetch-fixture", "free-rebuild"])
+    ap.add_argument("--out", default=None, help="scratch directory for free-rebuild (never the published data/)")
     args = ap.parse_args()
     if args.cmd == "fetch-fixture":
         out = fetch_fixture()
         print({k: (len(x["bars"]), len(x["em_rank"]), x["em_pool_size"]) for k, x in out["stocks"].items()})
+    elif args.cmd == "free-rebuild":
+        quality.check(bool(args.out), "--out is required")
+        tmp = Path(args.out).resolve()
+        quality.check(tmp != v.DEFAULT_EXPORT_DIR.resolve() and v.DEFAULT_EXPORT_DIR.resolve() not in tmp.parents,
+                      "free-rebuild must not write into the published data directory")
+        cfg = json.loads(v.DEFAULT_CONFIG_PATH.read_bytes())
+        r = free_rebuild(tmp, cfg)
+        d = r["payload"]
+        priced = sum(u["close"] is not None for u in d["universe"])
+        ranked = sum(u["em_rank"] is not None for u in d["universe"])
+        print(json.dumps({"market_date": d["meta"]["market_date"], "universe": len(d["universe"]), "priced": priced,
+                          "ranked": ranked, "macro": d["macro"] is not None, "macro_error": d["meta"].get("macro_error"),
+                          "paid_requests": r["sync"]["paid_requests"], "ext_warnings": r["sync"]["ext_warnings"]},
+                         ensure_ascii=False))
     return 0
 
 
