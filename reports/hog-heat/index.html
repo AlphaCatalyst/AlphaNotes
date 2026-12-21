@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>生猪股市热点分析面板 V2 · AlphaNotes</title>
+<title>生猪股市热点分析面板 V3 · AlphaNotes</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c3aed'/%3E%3Cpath d='M6 22 L12 14 L17 18 L26 8' stroke='%23fb923c' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #ffffff;
@@ -34,6 +35,13 @@
     --c-xhs: #e11d48;
     --c-dy: #0891b2;
     --c-em: #7c3aed;
+    /* Heat is not price: orange/purple, never the red/green used for up/down. */
+    --heat-hot: #ea580c;
+    --heat-warm: #f59e0b;
+    --heat-cold: #7c3aed;
+    --heat-hot-soft: rgba(234, 88, 12, 0.12);
+    --heat-cold-soft: rgba(124, 58, 237, 0.12);
+    --c-basket: #0f766e;
   }
   [data-theme="dark"] {
     --bg: #0c0d10;
@@ -64,6 +72,12 @@
     --c-xhs: #fb7185;
     --c-dy: #22d3ee;
     --c-em: #a78bfa;
+    --heat-hot: #fb923c;
+    --heat-warm: #fbbf24;
+    --heat-cold: #a78bfa;
+    --heat-hot-soft: rgba(251, 146, 60, 0.16);
+    --heat-cold-soft: rgba(167, 139, 250, 0.16);
+    --c-basket: #2dd4bf;
   }
 
   * { box-sizing: border-box; }
@@ -113,6 +127,8 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .brand:hover { text-decoration: none; color: var(--accent); }
   .status-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
@@ -291,8 +307,8 @@
   }
   .b-full { background: var(--down-soft); color: var(--down); }
   .b-part { background: var(--warn-soft); color: var(--warn); }
-  .b-hot  { background: var(--up-soft); color: var(--up); }
-  .b-cool { background: var(--cool-soft); color: var(--cool); }
+  .b-hot  { background: var(--heat-hot-soft); color: var(--heat-hot); }
+  .b-cool { background: var(--heat-cold-soft); color: var(--heat-cold); }
   .b-flat { background: var(--hair); color: var(--muted); }
   .b-hk   { background: color-mix(in srgb, var(--purple) 14%, transparent); color: var(--purple); }
 
@@ -411,6 +427,7 @@
   .legend-item { display: inline-flex; align-items: center; gap: 5px; }
   .legend-item.interactive { cursor: pointer; padding: 2px 6px; border-radius: 5px; transition: background 0.12s, opacity 0.12s; }
   .legend-item.interactive:hover { background: var(--card-hi); color: var(--fg); }
+  .legend-item.interactive.pinned { background: var(--accent-soft); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
   .legend-item.dimmed { opacity: 0.45; }
   .sw { width: 12px; height: 3px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
   .sw.box { width: 9px; height: 9px; border-radius: 2px; }
@@ -520,6 +537,7 @@
   .tt-note { margin-top: 5px; padding-top: 4px; border-top: 1px dashed rgba(255,255,255,0.18); font-size: 11.5px; color: #fde68a; white-space: normal; }
 
   .peaks-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hair); }
+  .peak-zoom { margin-top: 4px; font-size: 11px; padding: 2px 8px; }
   .peak-chip {
     background: var(--card);
     border: 1px solid var(--border);
@@ -614,14 +632,76 @@
     margin: 14px 0;
   }
 
+  h2, section, .chart-card, .framed { scroll-margin-top: 64px; }
+  .clock-bar {
+    display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+    margin: 10px 0 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); font-size: 12px; color: var(--muted);
+  }
+  .clock-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .clock-item b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .clock-item.off { opacity: .55; }
+  .note-card { margin: 0 0 12px; }
+  .note-card summary { display: flex; justify-content: space-between; gap: 10px; }
+  .note-card ol { margin: 8px 0 6px; padding-left: 20px; line-height: 1.7; }
+  .note-card .note-src { font-size: 11.5px; color: var(--faint); }
+  .stale { opacity: .5; text-decoration: line-through dotted; }
+  .gray-cell { color: var(--faint); }
+  .live-ref { display: inline-block; margin-top: 2px; padding: 1px 6px; border-radius: 999px; border: 1px dashed var(--border);
+    font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .live-ref.off { opacity: .55; }
+  .retry-btn { margin-left: 10px; }
+  .sort-ind { display: inline-block; width: 1em; color: var(--faint); }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable[aria-sort="ascending"] .sort-ind, th.sortable[aria-sort="descending"] .sort-ind { color: var(--accent); }
+  .table-wrap table td:first-child, .table-wrap table th:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; }
+  .cov-tag { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px; border: 1px solid var(--border); }
+  .cov-tag.full { border-color: var(--accent); color: var(--accent); }
+  .macro-card, .extra-card { margin-top: 12px; }
+  .macro-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .readout { min-height: 40px; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--hair); border-radius: 6px;
+    font-size: 12px; line-height: 1.55; color: var(--muted); background: var(--card); }
+  .readout b { color: var(--fg); }
+  .chart-readout { display: none; }
+  .step-btns { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  #navHint.flash { color: var(--accent); font-weight: 600; }
+  .uni-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 12px; }
+  .uni-filter input[type=range] { width: 140px; }
+  .seg-note { font-size: 11px; color: var(--faint); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .bt-table td, .bt-table th { padding: 4px 8px; }
+  .ro-head { font-weight: 700; display: flex; justify-content: space-between; gap: 8px; color: var(--fg); }
+  .ro-row { display: flex; justify-content: space-between; gap: 12px; }
+  .ro-note { margin-top: 3px; }
+  .ro-tbl { width: 100%; border-collapse: collapse; }
+  .ro-tbl td, .ro-tbl th { padding: 1px 6px 1px 0; text-align: left; font-weight: 400; }
+  .readout b[style] { color: inherit !important; }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; max-width: 230px; margin-left: auto; }
+  #uniTable td:last-child { min-width: 200px; white-space: normal; }
+  #uniTable td:nth-child(2) { min-width: 150px; }
+  #macroSvg svg, #futSvg svg, #salesSvg svg { display: block; width: 100%; height: auto; }
   @media (max-width: 960px) {
+    .grid2 { grid-template-columns: 1fr; }
     .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dual-hero { grid-template-columns: 1fr; }
     .sandbox-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 560px) {
     main { padding: 14px 12px 0; }
-    .topbar-inner { padding: 8px 12px; }
+    .topbar-inner { padding: 6px 10px; flex-wrap: nowrap; overflow: hidden; gap: 8px; }
+    .topbar .status-pills { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .topbar .status-pills::-webkit-scrollbar { display: none; }
+    .topbar .spacer, .brand-root, .home-link { display: none; }
+    .top-actions { display: flex; flex-shrink: 0; gap: 4px; }
+    .top-actions .icon-btn { white-space: nowrap; }
+    .table-wrap table td:first-child, .table-wrap table th:first-child { max-width: 128px; white-space: normal; }
+    .table-wrap .ent-name { flex-wrap: wrap; gap: 2px 4px; }
+    .table-wrap .ent-tag { font-size: 11px; white-space: normal; }
+    .table-wrap table td:first-child { overflow: hidden; }
+    .topbar .src-pill { white-space: nowrap; }
+    .pill, .seg-btn, .preset-btn, .icon-btn, .chip, .toggle-lbl { min-height: 36px; }
+    .tooltip { display: none !important; }
+    .chart-readout { display: block; }
     .pulse-grid { grid-template-columns: 1fr; }
     .hero-body { grid-template-columns: 1fr; }
     .out-grid { grid-template-columns: 1fr; }
@@ -634,14 +714,14 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="../../">AlphaNotes <span class="faint">/</span> 生猪研究</a>
+    <a class="brand" href="../../"><span class="brand-root">AlphaNotes <span class="faint">/</span></span> 生猪研究</a>
     <div class="status-pills" id="sourcePills">
       <span class="src-pill"><span class="dot off"></span>正在加载数据…</span>
     </div>
     <span class="spacer"></span>
     <div class="top-actions">
       <button class="icon-btn" id="refreshQtBtn" type="button" title="立即向腾讯接口拉取盘中实时行情">↻ 刷新行情</button>
-      <a class="icon-btn" href="../../">首页</a>
+      <a class="icon-btn home-link" href="../../">首页</a>
       <button class="icon-btn" id="themeBtn" type="button" title="切换浅色/深色主题">◐</button>
     </div>
   </div>
@@ -650,13 +730,17 @@
 <main>
   <h1>
     <span>生猪股市热点分析面板</span>
-    <span class="badge b-flat mono">V2 · 4:4:2 多源</span>
+    <span class="badge b-flat mono">V3 · 首发冻结 · 4:4:2</span>
   </h1>
-  <div class="thesis-bar">
-    <span id="thesisText">加载行业主线中…</span>
-    <span class="small mono" id="rtStatus">行情：静态基线</span>
+  <div class="clock-bar" id="clockBar" role="status" aria-live="polite">
+    <span class="clock-item"><span class="dot off"></span>正在加载数据时钟…</span>
   </div>
-  <div id="errBanner" class="err-banner"></div>
+  <details class="note-card" id="researchNote">
+    <summary><span id="noteTitle">研究笔记</span><span class="small muted" id="noteAsOf"></span></summary>
+    <div id="noteBody"></div>
+  </details>
+  <span class="small mono" id="rtStatus" hidden></span>
+  <div id="errBanner" class="err-banner" role="alert"></div>
   <p id="heatGaps" role="status" class="small muted" hidden></p>
 
   <!-- ==================== 第 1 屏：大盘 + 生猪脉冲 + 牧原/东瑞双核心 ==================== -->
@@ -666,7 +750,7 @@
   <!-- ==================== 第 2 屏：双轨交互主图 + 7 企分级全景表 ==================== -->
   <h2>
     <span id="chartTitle">热度 × 行情双轨对照</span>
-    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线、日成交量与相对涨跌幅 · 滚轮缩放 / 拖拽平移</span>
+    <span class="small muted" id="chartSubtitle" style="font-weight:400;">上轨支持平台独立视角 · 下轨支持前复权 K 线、日成交量与相对涨跌幅 · Ctrl/⌘ + 滚轮缩放 / 拖拽平移 / ←→ 逐日</span>
   </h2>
 
   <div class="chart-card">
@@ -675,10 +759,10 @@
       <button class="preset-btn" data-preset="core2" type="button">牧原 + 东瑞</button>
       <button class="preset-btn" data-preset="my_kw" type="button">牧原 + 生猪 + 猪价</button>
       <button class="preset-btn" data-preset="top4" type="button">一线+二线 4 企</button>
-      <button class="preset-btn" data-preset="all7" type="button">全部 7 股</button>
-      <button class="preset-btn" data-preset="all9" type="button">全部 9 标的</button>
+      <button class="preset-btn" data-preset="all7" type="button">全部 8 股</button>
+      <button class="preset-btn" data-preset="all9" type="button">全部 10 标的</button>
       <button class="preset-btn" data-preset="single" type="button">仅看当前单股</button>
-      <span class="small faint" id="selCountBadge" style="margin-left:auto;">已选 1 个 · 点击下方芯片可自由多选（1–9个）</span>
+      <span class="small faint" id="selCountBadge" style="margin-left:auto;">已选 1 个 · 点击下方芯片可自由多选（1–10 个）</span>
     </div>
     <div class="bar" style="margin-bottom:8px;">
       <div class="row" id="entityChips"></div>
@@ -710,8 +794,10 @@
       </div>
       <div class="row" id="ctxToggles">
         <label class="toggle-lbl" id="lblMa"><input type="checkbox" id="chkMa" checked> MA5 / MA20</label>
+        <label class="toggle-lbl" id="lblBasket" style="display:none;" title="等权纯生猪篮子（牧原、温氏、东瑞、神农、巨星、新五丰；单股时剔除自身）"><input type="checkbox" id="chkBasket" checked> 纯猪篮子</label>
         <label class="toggle-lbl" id="lblSector" style="display:none;"><input type="checkbox" id="chkSector" checked> 养殖ETF</label>
         <label class="toggle-lbl" id="lblHs300" style="display:none;"><input type="checkbox" id="chkHs300" checked> 沪深300</label>
+        <label class="toggle-lbl" id="lblLockBase" style="display:none;" title="锁定后缩放、平移只改变视野，收益始终从该日起算"><input type="checkbox" id="chkLockBase"> 锁定基日</label>
         <label class="toggle-lbl" id="lblXhsSub" style="display:none;"><input type="checkbox" id="chkXhsSub" checked> 叠加用户/互动</label>
         <label class="toggle-lbl" id="lblDySub" style="display:none;"><input type="checkbox" id="chkDySub" checked> 叠加搜索热度</label>
         <label class="toggle-lbl" id="lblLogHeat" style="display:none;"><input type="checkbox" id="chkLogHeat"> 对数纵轴</label>
@@ -719,40 +805,54 @@
     </div>
 
     <div class="mode-toast" id="modeToast"></div>
-    <div class="empty-src-bar" id="emptySrcBar"></div>
     <div class="legend" id="chartLegend"></div>
-    <div class="chart-wrap" id="dualChartWrap">
+    <div class="chart-wrap" id="dualChartWrap" tabindex="0" aria-label="热度与行情主图：左右方向键逐交易日移动">
       <div id="dualChartSvg"></div>
       <div class="tooltip" id="dualTooltip"></div>
     </div>
+    <div class="nav-head">
+      <span class="step-btns">
+        <button class="icon-btn" id="stepPrev" type="button" aria-label="上一交易日">◀ 上一交易日</button>
+        <button class="icon-btn" id="stepNext" type="button" aria-label="下一交易日">下一交易日 ▶</button>
+        <button class="icon-btn" id="viewBack" type="button" title="回到上一个时间窗口" disabled>↶ 上一视图</button>
+        <button class="icon-btn" id="viewReset" type="button" title="回到默认 3 个月窗口">⟲ 初始区间</button>
+      </span>
+      <span class="mono" id="navHint">滑块：拖把手截区间 · 拖中间平移 · 双击重置 · Ctrl/⌘ + 滚轮以光标为中心缩放</span>
+    </div>
     <div class="nav-wrap" id="navChartWrap">
-      <div class="nav-head">
-        <span>时间轴缩放滑块（拖动左右把手截区间 · 拖动中间平移 · 双击重置全部）</span>
-        <span class="mono" id="navHint">滚轮以光标为中心缩放 · 按住主图左右拖拽平移</span>
-      </div>
       <div id="navChartSvg"></div>
     </div>
+    <div class="readout chart-readout" id="chartReadout" aria-live="polite"><span class="faint">点按主图，或用“上一/下一交易日”逐日查看读数</span></div>
+    <div class="empty-src-bar" id="emptySrcBar"></div>
     <div class="peaks-strip" id="peaksStrip"></div>
+    <div class="macro-card" id="macroCard">
+      <div class="macro-head">
+        <span><b>宏观副图</b> · 全国能繁母猪存栏（万头）与全国生猪现货（元/公斤），与上方主图共用日期轴</span>
+        <span id="macroStamp"></span>
+      </div>
+      <div id="macroSvg"></div>
+      <div class="readout" id="macroReadout"><span class="faint">悬停主图或副图查看当日能繁与现货读数</span></div>
+    </div>
   </div>
 
-  <h2>
-    <span>7 企分级全景对比</span>
+  <h2 id="tierSection">
+    <span>核心 8 企分级全景</span>
     <div class="row">
-      <span class="small muted" style="font-weight:400;">一级核心置顶 · 2/3 源与 3/3 源分组呈现不混排绝对分</span>
+      <span class="small muted" style="font-weight:400;">主基准 = 等权纯生猪篮子（剔除自身）· 热度分只在同源覆盖组内排序</span>
       <button class="icon-btn" id="toggleTier2Btn" type="button">收起二级关注</button>
     </div>
   </h2>
   <div class="framed">
-    <div class="table-wrap">
+    <div class="table-wrap sticky-first">
       <table>
         <thead>
           <tr>
             <th>标的 / 一句话定位</th>
-            <th class="n sortable" data-sort="px">最新价 / 涨跌</th>
-            <th class="n sortable" data-sort="rs20" title="共同交易日，前复权价格比值相对养殖ETF 159865 的变化；不含盘中行情">20D 对板块超额</th>
-            <th class="n sortable" data-sort="score" title="仅在同源覆盖组内排序">综合热度分 (σ)</th>
+            <th class="n sortable" data-sort="px" aria-sort="none">收盘价 / 涨跌 <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-sort="rs20" aria-sort="none" title="共同交易日、前复权；纯猪篮子剔除自身，次行为对养殖ETF 159865">20D 对纯猪篮子 <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-sort="score" aria-sort="none" title="3/3 源与 2/3 源分组排序，不混排绝对分">综合热度 (σ) <span class="sort-ind">↕</span></th>
             <th>来源覆盖</th>
-            <th class="n sortable" data-sort="emPct">东财人气 (市场分位)</th>
+            <th class="n sortable" data-sort="emPct" aria-sort="none" title="按所在池的分位排序；A 股池与港美池分组，不跨池比名次">东财人气（池内分位）<span class="sort-ind">↕</span></th>
             <th>近 30D 热度</th>
           </tr>
         </thead>
@@ -761,25 +861,63 @@
     </div>
   </div>
 
-  <!-- ==================== 第 3 屏：轻量 7 企估值对比与小沙盘 ==================== -->
+  <h2 id="universeSection">
+    <span>同花顺猪肉板块 885573 · 33 股底表</span>
+    <span class="small muted" style="font-weight:400;">2026Q3 财报核验（德康仅 2026H1）· 生猪营收占比按最近一期可拆分披露</span>
+  </h2>
+  <div class="framed">
+    <div class="uni-filter" id="uniFilter">
+      <div class="row" id="uniPoolPills" role="group" aria-label="股票池">
+        <button class="pill on" data-pool="all" type="button">全部 33</button>
+        <button class="pill" data-pool="core" type="button">核心 8</button>
+        <button class="pill" data-pool="ext" type="button">扩展 25</button>
+      </div>
+      <label class="small muted uni-share">生猪营收占比 ≥ <b class="num" id="uniShareVal">0%</b>
+        <input type="range" id="uniShare" min="0" max="90" step="5" value="0" aria-label="生猪营收占比下限">
+      </label>
+      <label class="toggle-lbl"><input type="checkbox" id="uniHideMissing"> 隐藏占比缺失</label>
+      <span class="small faint" id="uniCount"></span>
+    </div>
+    <div class="table-wrap sticky-first">
+      <table id="uniTable">
+        <thead>
+          <tr>
+            <th>股票</th>
+            <th class="n sortable" data-usort="hog_rev_share" aria-sort="descending">生猪营收占比 <span class="sort-ind">↓</span></th>
+            <th class="n sortable" data-usort="close" aria-sort="none">收盘 <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-usort="rs_20d_basket" aria-sort="none" title="个股 20D 涨跌 vs 等权纯生猪篮子（成员剔除自身）">20D / 对篮子 <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-usort="pb" aria-sort="none" title="PB 分母 = 归母权益 − 其他权益工具（永续债等）">PB <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-usort="mcap_yi_cny" aria-sort="none">市值(亿RMB) <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-usort="em_pct" aria-sort="none" title="池内分位；A 股池与港美池分组排序">东财分位 <span class="sort-ind">↕</span></th>
+            <th>报告期 / 权益</th>
+          </tr>
+        </thead>
+        <tbody id="uniTableBody"></tbody>
+      </table>
+    </div>
+    <p class="small faint" style="margin:8px 0 0;">扩展 25 股只接免费日线与东财人气，不计算综合热度、不接盘中；缺失的价格与排名标“—”，不插值、不估算。北交所 920970 东财排名用 SZ920970，日线取新浪。</p>
+  </div>
+
+  <!-- ==================== 估值对比与小沙盘 ==================== -->
   <h2 id="valuationSection">
     <span>轻量估值对比与修复小沙盘</span>
-    <span class="small muted" style="font-weight:400;">审计季报底表 + 实时现价动态重算（港股德康按实时汇率折算 RMB）</span>
+    <span class="small muted" style="font-weight:400;">报告期底表 × 最近收盘价；盘中价只作参考，不进入估值</span>
   </h2>
 
   <div class="framed">
-    <div class="table-wrap">
+    <div class="table-wrap sticky-first">
       <table>
         <thead>
           <tr>
             <th>公司</th>
-            <th class="n">实时市值(亿RMB)</th>
-            <th class="n">底表 PB (历史中位)</th>
-            <th class="n">资产负债率</th>
-            <th class="n">年化出栏(万头)</th>
-            <th class="n">头均市值(元)</th>
-            <th class="n">头均 EV(元)</th>
-            <th class="n">最新完全成本</th>
+            <th>报告期 / 公告日</th>
+            <th class="n sortable" data-vsort="mcap" aria-sort="none">市值(亿RMB) <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="pb" aria-sort="none">PB（自身历史中位） <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="debt" aria-sort="none">资产负债率 <span class="sort-ind">↕</span></th>
+            <th class="n" title="悬停单元格查看口径">年化出栏(万头)</th>
+            <th class="n sortable" data-vsort="mcapHead" aria-sort="none">头均市值(元) <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="evHead" aria-sort="none">头均 EV(元) <span class="sort-ind">↕</span></th>
+            <th class="n" title="超过 90 天未更新的成本置灰，不参与沙盘默认值">最新完全成本</th>
           </tr>
         </thead>
         <tbody id="valTableBody"></tbody>
@@ -790,14 +928,10 @@
   <div class="sandbox-grid">
     <div class="card">
       <div class="bar" style="margin-bottom:10px;">
-        <div class="row" id="sbEntityPills">
-          <button class="pill on" data-eid="001201.SZ" type="button">东瑞股份</button>
-          <button class="pill" data-eid="002714.SZ" type="button">牧原股份</button>
-          <button class="pill" data-eid="605296.SH" type="button">神农集团</button>
-        </div>
-        <div class="row" id="sbModePills">
-          <button class="pill on" data-mode="pb" type="button">PB 修复</button>
+        <div class="row" id="sbEntityPills" role="group" aria-label="沙盘标的"></div>
+        <div class="row" id="sbModePills" role="group" aria-label="沙盘模式">
           <button class="pill" data-mode="hog" type="button">2027 猪价</button>
+          <button class="pill" data-mode="pb" type="button">PB 修复</button>
         </div>
       </div>
       <div id="sbControls"></div>
@@ -805,18 +939,62 @@
     <div class="card">
       <h3 id="sbOutTitle">情景测算输出</h3>
       <div class="out-grid" id="sbOutputs"></div>
+      <div id="sbScale"></div>
       <p class="small muted" id="sbNote" style="margin:10px 0 0;"></p>
     </div>
   </div>
 
+  <h2 id="marketSection">
+    <span>期货曲线 · 公司月度销售 · 热度验证</span>
+    <span class="small muted" style="font-weight:400;">全部来自免费公开源；样本小，统计仅供校验信号是否有效</span>
+  </h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>生猪期货曲线（新浪 · 元/公斤）</h3>
+      <div id="futSvg"></div>
+      <p class="small muted" id="futNote" style="margin:6px 0 0;"></p>
+    </div>
+    <div class="card">
+      <div class="bar" style="justify-content:space-between;">
+        <h3 style="margin:0;">月度销售简报</h3>
+        <div class="row" id="salesPills" role="group" aria-label="月销公司"></div>
+      </div>
+      <div id="salesSvg"></div>
+      <p class="small muted" id="salesNote" style="margin:6px 0 0;"></p>
+    </div>
+  </div>
+  <div class="framed" style="margin-top:12px;">
+    <div class="table-wrap sticky-first">
+      <table>
+        <thead>
+          <tr>
+            <th>标的</th>
+            <th class="n" title="完整来源日、≥ +1.6σ 的局部峰值，间隔 ≥ 5 天">峰值数</th>
+            <th class="n">其中首发后</th>
+            <th class="n" title="观测日之后第一个交易日，自前一收盘起算">次一交易日 · 对篮子均值</th>
+            <th class="n">次一交易日 · 跑赢比例</th>
+            <th class="n">5 个交易日 · 对篮子均值</th>
+          </tr>
+        </thead>
+        <tbody id="valStatsBody"></tbody>
+      </table>
+    </div>
+    <p class="small faint" style="margin:8px 0 0;">热度验证用全部历史，绝大多数峰值位于 v3 上线前的回算期（用当时可得数据回算，不等于实时首发信号）。板块词以沪深300为基准。</p>
+  </div>
+
   <details>
-    <summary>口径说明：4:4:2 合成公式、缺源方差校正、港股对齐与研究提示</summary>
+    <summary>口径说明（V3）：合成公式、首发冻结、来源覆盖、基准与行情时钟</summary>
     <ul style="margin:8px 0 0;padding-left:18px;line-height:1.7;">
-      <li><b>多源权重与水平量</b>：小红书（40%）取 <code>searchScore/userNum/engageNum</code> 加权几何平均（<code>noteNum</code> 不参与合成；对德康农牧等稀疏标的自动切至以 <code>searchScore</code> 为主的稀疏模式）；抖音（40%）取巨量算数综合指数；东财（20%）取全市场人气排名归一化对数 <code>-ln(rank / N_pool)</code>（A 股池约 5,600 只，港美股合并池 2,814 只，截面统一展示市场百分位）。</li>
-      <li><b>去周末假降温 & 零未来函数</b>：各来源采用严格早于当日（<code>t-60..t-1</code>）的分层滚动中位数与 MAD 计算稳健 z（交易日对比交易日、周末对比周末）并经 <code>3·tanh(z/3)</code> 软截断；切换时间窗仅裁图，绝不改变历史分值。</li>
-      <li><b>缺源折中方案</b>：实测东瑞、德康、巨星、新五丰在抖音指数未收录，系统对其按有效权重重归一并经 120 日滚动相关矩阵 <code>R</code> 做方差校正输出连续曲线，同时显式打 <code>2/3 源 · 缺抖音</code> 徽标；7 企全景表分组展示，不混排 2/3 源与 3/3 源绝对分。</li>
-      <li><b>盘中实时行情</b>：交易时段（09:25–11:35、13:00–15:05 CST）浏览器每 10 分钟直连公共行情接口刷新现价、涨跌幅与动态 PB（港股约 15 分钟延迟）；本地数据库同步每 10 分钟沉淀盘中分时轨迹，避免高频 git 提交污染仓库。</li>
-      <li><b>风险提示</b>：注意力高不等于看多（Barber &amp; Odean 2008；Da et al. 2011）；PB 修复与 2027 猪价测算均为条件情景，不构成投资建议。</li>
+      <li><b>合成</b>：H = w′z / √(w′Rw)，权重 小红书 0.4 / 抖音 0.4 / 东财 0.2，只用当日实际有值的来源重归一；相关矩阵 R 只取 [t−120, t) 的历史行，不含当日及以后。单源 z 取严格早于当日的分层滚动中位数与 MAD，经 3·tanh(z/3) 软截断。</li>
+      <li><b>首发冻结</b>：每个观测日第一次算出的值写入首发表后不再改动，图表与峰值都用首发值；之后的修订只在悬停读数里以“最新修订值”单列。v3 上线日之前的历史是按当时可得数据回算的，标为“回算期”。</li>
+      <li><b>来源覆盖</b>：曲线按当日实际来源分段，常规来源齐全为实线，少于常规来源为点线；表格以 3/3、2/3 分组，不混排绝对分。只有东财一源时（如温氏股份，小红书/抖音未收录）不出综合分。</li>
+      <li><b>小红书</b>：searchScore 为平台原始值，图中“小红书指数”是相对自身历史的指数化值，二者分开标注；稀疏标的的模式在首批 30 个观测上冻结，这 30 天不出分。</li>
+      <li><b>东财人气</b>：同一观测日取第一次抓到的排名；A 股池（约 5,600 只）与港美池分开，跨池只比分位，不比名次。</li>
+      <li><b>基准</b>：主基准是等权、逐日再平衡的纯生猪篮子（牧原、温氏、东瑞、神农、巨星、新五丰；单股视角剔除自身，成员少于 4 只即停算）；养殖 ETF 159865 与沪深300 为次要参考。板块词只与沪深300 比较。超额收益按 (1+个股)/(1+基准)−1 计算。</li>
+      <li><b>峰值</b>：只在来源齐全日、按当前窗口检测（≥ +1.6σ 局部高点、间隔 ≥ 5 天）；同时给出观测日、首次可得时间和次一交易日。观测日休市时不给当日收益。</li>
+      <li><b>行情时钟</b>：日线、估值与 20D 一律用最近收盘；腾讯盘中价只作“盘中参考”胶囊，非交易时段置灰。A 股 09:25–11:35 / 13:00–15:05、港股 09:30–12:00 / 13:00–16:10（北京时间）轮询。</li>
+      <li><b>财报底表</b>：33 股以 2026Q3 为准（德康农牧港股仅 2026H1，绝不标作 Q3）；PB 分母 = 归母权益 − 其他权益工具；成本超过 90 天或未标注月份置灰，不进沙盘默认值。所有数据来自免费公开源，缺失即标缺失，不插值、不伪造。</li>
+      <li><b>风险提示</b>：注意力高不等于看多（Barber &amp; Odean 2008；Da et al. 2011）；沙盘均为条件情景，不构成投资建议。</li>
     </ul>
   </details>
 
@@ -851,11 +1029,13 @@
     "603477.SH": "#d97706",   // 巨星农牧 · 琥珀橙
     "002840.SZ": "#0891b2",   // 华统股份 · 青蓝
     "600975.SH": "#db2777",   // 新五丰   · 洋红
-    "KW_SHENGZHU": "#65a30d", // 生猪     · 橄榄绿
-    "KW_ZHUJIA":   "#4f46e5", // 猪价     · 靛蓝
+    "300498.SZ": "#78716c",   // 温氏股份 · 暖灰
+    "SECTOR_HOG": "#65a30d",  // 生猪     · 橄榄绿
+    "SECTOR_PRICE": "#4f46e5",// 猪价     · 靛蓝
   };
   const FALLBACK_COLORS = ["#dc2626", "#2563eb", "#059669", "#9333ea", "#d97706", "#0891b2", "#db2777", "#65a30d", "#4f46e5"];
-  const colorOf = (eid, idx = 0) => ENTITY_COLORS[eid] || FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+  // Colour follows the code, never the click order.
+  const colorOf = eid => ENTITY_COLORS[eid] || FALLBACK_COLORS[[...eid].reduce((a, c) => a + c.charCodeAt(0), 0) % FALLBACK_COLORS.length];
 
   const state = {
     manifest: null,
@@ -871,23 +1051,36 @@
     viewEnd: null,
     showMa: true,
     showSector: true,
+    showBasket: true,
+    lockBase: false,
+    baseDate: null,
+    lastBaseDate: null,
+    viewHistory: [],
     showHs300: true,
     showXhsSub: true,
     showDySub: true,
     logScaleHeat: false,
     modeToast: "",
+    drillStash: null,   // multi-stock view saved when drilling into one stock's K-line
+    focusEid: null,     // legend/chip highlight, also the drill-down target
+    cursorIdx: null,    // keyboard-selected trading day (absolute index)
     tier2Open: true,
     sortKey: null,
     sortDir: -1,
     sbEntity: "001201.SZ",
-    sbMode: "pb",
+    sbMode: "hog",
     sbParams: {
-      targetPb: 2.5,
+      targetPb: null,     // own PB median when available, else the current PB
       bvpsAdj: 0.0,
-      hogPrice: 15.0,
+      hogPrice: null,     // futures anchor on first render
       costAdj: 0.0,
       pe: 10.0,
     },
+    uniFilter: { pool: "all", minShare: 0, hideMissing: false },
+    uniSort: { key: "hog_rev_share", dir: -1 },
+    valSort: { key: null, dir: -1 },
+    sbByEnt: {},        // per-company sandbox parameters; the national 2027 price stays shared
+    salesEid: null,
   };
   let chartGeo = null;
   let navGeo = null;
@@ -898,7 +1091,7 @@
   const fmtSigned = (v, d = 2, suf = "%") => (v == null || !Number.isFinite(v)) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}${suf}`;
   const chgCls = v => (v == null || !Number.isFinite(v) || Math.abs(v) < 1e-9) ? "flat" : (v > 0 ? "up" : "down");
   const wd = iso => { const d = new Date(iso + "T00:00:00Z"); return Number.isNaN(d.getTime()) ? "" : "周" + WEEKDAYS[d.getUTCDay()]; };
-  const sigmaColor = h => h == null ? "var(--faint)" : h >= 2.0 ? "var(--up)" : h >= 1.0 ? "var(--warn)" : h <= -1.0 ? "var(--cool)" : "var(--muted)";
+  const sigmaColor = h => h == null ? "var(--faint)" : h >= 2.0 ? "var(--heat-hot)" : h >= 1.0 ? "var(--heat-warm)" : h <= -1.0 ? "var(--heat-cold)" : "var(--muted)";
   const sigmaBadgeCls = h => h == null ? "b-flat" : h >= 1.5 ? "b-hot" : h <= -1.0 ? "b-cool" : "b-flat";
 
   function initTheme() {
@@ -914,15 +1107,31 @@
   }
 
   /* ===================== 实时行情层（腾讯 HTTPS + CORS） ===================== */
-  function isCnTradingWindow() {
+  function cstNow() {
     const now = new Date();
-    // Convert to UTC+8
-    const cst = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+    return new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+  }
+  // Exchange sessions in Beijing time. A date inside the published calendar that it marks closed is a
+  // holiday; dates after the snapshot only know weekends.
+  function tradingWindow(market) {
+    const cst = cstNow();
     const day = cst.getDay();
     if (day === 0 || day === 6) return false;
+    const b = state.data?.benchmarks;
+    if (b) {
+      const ymd = `${cst.getFullYear()}-${String(cst.getMonth() + 1).padStart(2, "0")}-${String(cst.getDate()).padStart(2, "0")}`;
+      const i = b.dates.indexOf(ymd);
+      const cal = market === "hk" ? b.is_trading_day_hk : b.is_trading_day;
+      if (i >= 0 && cal && !cal[i]) return false;
+    }
     const hm = cst.getHours() * 60 + cst.getMinutes();
+    if (market === "hk") return (hm >= 9 * 60 + 30 && hm <= 12 * 60) || (hm >= 13 * 60 && hm <= 16 * 60 + 10);
     return (hm >= 9 * 60 + 25 && hm <= 11 * 60 + 35) || (hm >= 12 * 60 + 58 && hm <= 15 * 60 + 5);
   }
+  const isCnTradingWindow = () => tradingWindow("cn");
+  const anyTradingWindow = () => tradingWindow("cn") || tradingWindow("hk");
+  const maxMove = code => code.startsWith("hk") ? 60 : code.startsWith("bj") ? 31
+    : /^(sz30[01]|sh68[89])/.test(code) ? 21 : 15;
 
   function parseTencentText(txt) {
     const out = {};
@@ -951,8 +1160,8 @@
       const baselineDay = base?.price_date ?? benchmark?.latest_date;
       const baselinePrice = base?.close ?? benchmark?.latest_close;
       if (!baselineDay || day < baselineDay || (day === baselineDay && Math.abs(price - baselinePrice) > .006)) continue;
-      if (isCnTradingWindow() && age > 35 * 60000) continue;
-      if (price > 0 && prev > 0 && parts[32]?.trim() && Math.abs(pct) < (isHk ? 60 : 15) &&
+      if (tradingWindow(isHk ? "hk" : "cn") && age > 35 * 60000) continue;
+      if (price > 0 && prev > 0 && parts[32]?.trim() && Math.abs(pct) < maxMove(code) &&
           Math.abs((price / prev - 1) * 100 - pct) < .03) out[code] = { price, pct, day, time };
     }
     return out;
@@ -991,12 +1200,14 @@
     }
   }
 
+  // The page never splices a live tick onto the static daily cross-section (20D, K-line,
+  // valuation): numbers below are the published close; the tick travels separately as `live`.
   function getEntityLiveMarket(ent) {
     const q = state.liveQuotes[ent.tx_quote_code];
-    const px = q ? q.price : ent.latest.close;
-    const pct = q ? q.pct : ent.latest.pct_1d;
-    const isLive = !!q;
-    const fx = ent.currency === "HKD" ? state.hkdCny : 1.0;
+    const px = ent.latest.close;
+    const pct = ent.latest.pct_1d;
+    const isLive = false;
+    const fx = ent.currency === "HKD" ? state.data.meta.hkd_cny_rate : 1.0;
     const v = ent.valuation;
     let pb = v ? v.pb_latest : null;
     let mcapCny = v ? v.mcap_yi_cny : null;
@@ -1013,18 +1224,24 @@
         evHead = evCny != null ? evCny * 1e4 / v.run_rate_heads_wan : null;
       }
     }
-    const quoteAt = q ? `${q.day} ${q.time}` : `${ent.latest.price_date} 收盘`;
-    return { px, pct, isLive, quoteAt, fx, pb, mcapCny, evCny, mcapHead, evHead };
+    const quoteAt = `${ent.latest.price_date} 收盘`;
+    const market = ent.currency === "HKD" ? "hk" : "cn";
+    const live = q ? { price: q.price, pct: q.pct, at: `${q.day.slice(5)} ${q.time}`, open: tradingWindow(market) } : null;
+    return { px, pct, isLive, quoteAt, fx, pb, mcapCny, evCny, mcapHead, evHead, live };
   }
+  const liveRef = m => m.live
+    ? `<span class="live-ref ${m.live.open ? "" : "off"}" title="腾讯行情，仅作参考；不并入日线、20D 与估值截面">${m.live.open ? "盘中参考" : "非交易时段"} ¥${fmt(m.live.price, 2)} <span class="${chgCls(m.live.pct)}">${fmtSigned(m.live.pct)}</span> · ${esc(m.live.at)}</span>`
+    : "";
 
   function getBenchLive(key) {
     const b = state.data.benchmarks[key];
     const q = state.liveQuotes[b.tx_code];
     return {
       ...b,
-      px: q ? q.price : b.latest_close,
-      pct1d: q ? q.pct : b.pct_1d,
-      quoteAt: q ? `${q.day.slice(5)} ${q.time}` : `${b.latest_date.slice(5)} 收盘`,
+      px: b.latest_close,
+      pct1d: b.pct_1d,
+      quoteAt: `${b.latest_date.slice(5)} 收盘`,
+      live: q ? { price: q.price, pct: q.pct, at: `${q.day.slice(5)} ${q.time}`, open: isCnTradingWindow() } : null,
     };
   }
 
@@ -1062,10 +1279,8 @@
       const info = ss[x.k] || {};
       const ok = info.status === "ok" && Date.now() - Date.parse(`${info.latest_date}T00:00:00+08:00`) < 3 * 86400000;
       return `<span class="src-pill"><span class="dot ${ok ? "ok" : "off"}"></span>${x.n} <b>${esc((info.latest_date || "—").slice(5))}${ok ? "" : " · 延迟/缺失"}</b></span>`;
-    }).join("") + `<span class="src-pill"><span class="dot ${Object.keys(state.liveQuotes).length ? "live" : "warn"}"></span>${esc(state.rtLabel)}</span>`;
-
-    document.getElementById("thesisText").innerHTML = `<b>主线</b>：${esc(state.data.meta.headline_thesis)}`;
-    document.getElementById("rtStatus").textContent = `日线 ${state.data.meta.market_date} · 前复权 · 板块 159865 · HKD/CNY ${state.hkdCny.toFixed(4)} (${state.liveQuotes.whHKDCNY?.day || state.data.meta.hkd_cny_date}) · 北京时间`;
+    }).join("") + `<span class="src-pill" title="腾讯行情只作参考价；A 股 09:25–15:05、港股 09:30–16:10（北京时间）外置灰"><span class="dot ${anyTradingWindow() && Object.keys(state.liveQuotes).length ? "live" : "off"}"></span>${esc(anyTradingWindow() ? state.rtLabel : "非交易时段 · 腾讯行情置灰")}</span>`;
+    renderClockAndNote();
 
     const benchCards = ["sse", "hs300", "hog_sector"].map(k => {
       const b = getBenchLive(k);
@@ -1111,6 +1326,35 @@
     });
   }
 
+  function renderClockAndNote() {
+    const meta = state.data.meta;
+    const clock = meta.clock || { market_date_cn: meta.market_date, market_date_hk: null, heat_date: null, report_periods: [] };
+    const periods = (clock.report_periods || []).join(" / ") || "—";
+    const live = Object.values(state.liveQuotes).find(q => q.day);
+    const items = [
+      ["日线（A 股）", clock.market_date_cn, "沪深交易日历，前复权"],
+      ["日线（港股）", clock.market_date_hk, "港交所交易日历"],
+      ["热度观测日", clock.heat_date, "热度为观测日次日早盘发布的首发值"],
+      ["财务报告期", periods, "逐股标注实际报告期；德康为 2026H1，不冒充 Q3"],
+      ["HKD/CNY", `${fmt(meta.hkd_cny_rate, 4)} · ${meta.hkd_cny_date}`, "估值折算汇率"],
+    ];
+    document.getElementById("clockBar").innerHTML = items.map(([k, v, t]) =>
+      `<span class="clock-item" title="${esc(t)}">${esc(k)} <b>${esc(v || "—")}</b></span>`).join("")
+      + `<span class="clock-item ${anyTradingWindow() ? "" : "off"}" title="腾讯行情只作参考，不并入日线与估值截面"><span class="dot ${live && anyTradingWindow() ? "live" : "off"}"></span>实时参考 <b>${live ? esc(live.day.slice(5) + " " + live.time) : "—"}</b>${anyTradingWindow() ? "" : " · 非交易时段"}</span>`
+      + `<span class="clock-item">发布 <b>${esc(meta.updated_display || "—")}</b></span>`;
+    const note = meta.research_note;
+    const box = document.getElementById("researchNote");
+    if (!note) { box.hidden = true; return; }
+    box.hidden = false;
+    document.getElementById("noteTitle").textContent = `研究笔记 · ${note.title}`;
+    document.getElementById("noteAsOf").textContent = `截至 ${note.as_of}`;
+    document.getElementById("noteBody").innerHTML = `
+      <ol>${(note.points || []).map(p => `<li>${esc(p.date ? p.date + "：" : "")}${esc(p.text || p)}</li>`).join("")}</ol>
+      ${note.invalidation ? `<p class="small"><b>失效条件</b>：${esc(note.invalidation)}</p>` : ""}
+      <p class="note-src">来源：${(note.sources || []).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label || x.url)}</a>`).join(" · ")}</p>
+      <p class="note-src">${esc(note.disclaimer || "")}</p>`;
+  }
+
   function renderDualHero() {
     const cores = state.data.entities.filter(e => e.tier === 1);
     document.getElementById("dualHero").innerHTML = cores.map(e => {
@@ -1122,19 +1366,11 @@
       const hColor = sigmaColor(l.h_sigma);
       const emPctStr = l.em_pct_rank != null ? `Top ${(l.em_pct_rank * 100).toFixed(1)}%` : "—";
 
-      let footHtml = "";
-      if (e.entity_id === "001201.SZ") {
-        const upTo25 = m.pb ? ((2.5 / m.pb - 1) * 100) : null;
-        footHtml = `
-          <span>${v.report_period} 底表 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
-          <span>若修复至 2.5x PB：<b class="${chgCls(upTo25)}">${fmtSigned(upTo25, 1)}</b> <a href="#valuationSection" onclick="event.stopPropagation();">小沙盘调参 ↓</a></span>
-        `;
-      } else {
-        footHtml = `
-          <span>${v.report_period} 底表 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${fmt(v.pb_hist_median, 2)}x）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
-          <span>完全成本 <b>${fmt(v.cost_latest_kg, 1)}</b> 元/kg · 总市值 <b>${fmt(m.mcapCny, 0)}</b> 亿</span>
-        `;
-      }
+      const costCell = v.cost_latest_kg == null ? '<span class="faint">未披露</span>'
+        : `<b class="${v.cost_stale ? "gray-cell" : ""}" title="${esc((v.cost_basis || "") + (v.cost_month ? " · " + v.cost_month : " · 未标月份"))}">${fmt(v.cost_latest_kg, 1)}</b> 元/kg${v.cost_stale ? '<span class="faint">（口径过期）</span>' : ""}`;
+      const footHtml = `
+          <span>${esc(v.report_period || "—")} 底表 PB <b>${fmt(m.pb, 2)}x</b>（历史中位 ${v.pb_hist_median != null ? fmt(v.pb_hist_median, 2) + "x" : "—"}）· 负债率 <b>${fmt(v.debt_ratio * 100, 1)}%</b></span>
+          <span>完全成本 ${costCell} · 市值 <b>${fmt(m.mcapCny, 0)}</b> 亿 <a href="#valuationSection" onclick="event.stopPropagation();">沙盘 ↓</a></span>`;
 
       const barW = z => z == null ? 0 : Math.max(8, Math.min(100, (z + 3) / 6 * 100));
       return `<article class="hero-card ${sel ? "selected" : ""}" data-eid="${esc(e.entity_id)}">
@@ -1151,6 +1387,7 @@
             <div class="hero-px">¥${fmt(m.px, 2)}</div>
             <div class="hero-chg ${chgCls(m.pct)}">${fmtSigned(m.pct)}</div>
             <div class="small muted">${esc(m.quoteAt)} · 热度 ${l.heat_date || "—"}</div>
+            ${liveRef(m)}
           </div>
         </div>
 
@@ -1162,9 +1399,9 @@
           </div>
           <div class="src-breakdown num">
             <div class="src-row">
-              <span>小红书 <b class="muted">${l.xhs_idx != null ? fmt(l.xhs_idx, 0) : "—"}</b></span>
+              <span title="相对自身历史的关注度指数（滚动中位数=100）；原始搜索分见主图「小红书」视图">小红书 ${e.source_mask.xhs ? `指数 <b class="muted">${l.xhs_idx != null ? fmt(l.xhs_idx, 0) : "—"}</b>` : '<span class="faint">未收录</span>'}</span>
               <div class="src-bar-bg"><div class="src-bar-fill" style="width:${barW(l.xhs_z)}%;background:var(--c-xhs);"></div></div>
-              <span style="min-width:46px;text-align:right;">${fmtSigned(l.xhs_z, 2, "σ")}</span>
+              <span style="min-width:46px;text-align:right;">${e.source_mask.xhs ? fmtSigned(l.xhs_z, 2, "σ") : "—"}</span>
             </div>
             <div class="src-row">
               <span>抖音 ${e.source_mask.douyin ? `<b class="muted">${fmt(l.dy_idx, 0)}</b>` : '<span class="faint">未收录</span>'}</span>
@@ -1172,13 +1409,13 @@
               <span style="min-width:46px;text-align:right;">${e.source_mask.douyin ? fmtSigned(l.dy_z, 2, "σ") : "—"}</span>
             </div>
             <div class="src-row">
-              <span>东财 ${l.heat_date?.slice(5) || "—"} <b>第${l.em_rank || "—"}名</b> <span class="faint small">${emPctStr}</span></span>
+              <span title="名次 / 当日池子样本数；跨市场按各自池子分位比较">东财 ${l.heat_date?.slice(5) || "—"} <b>第${l.em_rank || "—"}名</b> <span class="faint small">/${fmt(l.em_pool_size, 0)} · ${emPctStr}</span></span>
               <div class="src-bar-bg"><div class="src-bar-fill" style="width:${barW(l.em_z)}%;background:var(--c-em);"></div></div>
               <span style="min-width:46px;text-align:right;">${fmtSigned(l.em_z, 2, "σ")}</span>
             </div>
             <div class="src-row" style="margin-top:4px;padding-top:5px;border-top:1px dashed var(--hair);">
-              <span class="muted">20D 相对超额 · 至 ${l.rs_end || "—"}</span>
-              <span>对板块 <b class="${chgCls(l.rs_20d_sector)}">${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}</b> · 对沪深300 <b class="${chgCls(l.rs_20d_hs300)}">${fmtSigned(l.rs_20d_hs300 != null ? l.rs_20d_hs300 * 100 : null, 1)}</b></span>
+              <span class="muted" title="主基准：等权纯生猪篮子（剔除自身，日度再平衡）；次基准：养殖 ETF 159865 与沪深300">20D 超额 · 至 ${l.rs_end || "—"}</span>
+              <span>对纯猪篮子 <b class="${chgCls(l.rs_20d_basket)}">${fmtSigned(l.rs_20d_basket != null ? l.rs_20d_basket * 100 : null, 1)}</b> <span class="faint">· ETF ${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)} · 沪深300 ${fmtSigned(l.rs_20d_hs300 != null ? l.rs_20d_hs300 * 100 : null, 1)}</span></span>
             </div>
           </div>
         </div>
@@ -1227,13 +1464,28 @@
     return [state.viewStart, state.viewEnd + 1];
   }
 
-  function setViewRange(s0, e0, totalN, clearPreset = true) {
+  let lastHistoryPush = 0;
+  function pushViewHistory() {
+    // One entry per gesture: continuous drags/wheel ticks within 700 ms collapse into a single step.
+    const now = Date.now();
+    if (now - lastHistoryPush > 700 && state.viewStart != null) {
+      const top = state.viewHistory.at(-1);
+      if (!top || top[0] !== state.viewStart || top[1] !== state.viewEnd) {
+        state.viewHistory.push([state.viewStart, state.viewEnd, state.presetDays]);
+        if (state.viewHistory.length > 30) state.viewHistory.shift();
+      }
+    }
+    lastHistoryPush = now;
+  }
+  function setViewRange(s0, e0, totalN, clearPreset = true, keepZoom = false) {
     let span = Math.max(MIN_SPAN, Math.min(totalN, Math.round(e0 - s0 + 1)));
     let ns = Math.round(s0);
     if (ns < 0) ns = 0;
     if (ns + span > totalN) ns = Math.max(0, totalN - span);
     const ne = Math.min(totalN - 1, ns + span - 1);
+    if (!keepZoom) state.zoomF = null;
     if (ns === state.viewStart && ne === state.viewEnd) return;
+    if (clearPreset) pushViewHistory();
     state.viewStart = ns;
     state.viewEnd = ne;
     if (clearPreset) {
@@ -1302,7 +1554,7 @@
     const badge = document.getElementById("selCountBadge");
     if (badge) {
       badge.textContent = state.selectedIds.length === 1
-        ? "单标的模式（支持前复权 K 线）· 点击芯片自由多选对比（1–9个）"
+        ? "单标的模式（支持前复权 K 线）· 点击芯片自由多选对比（1–10 个）"
         : `已同屏对比 ${state.selectedIds.length} 个标的 · 悬停芯片或图例高亮单条曲线`;
     }
     // Highlight matching preset button if exact match
@@ -1333,27 +1585,144 @@
   function syncToolbarUi(selEnts, effectiveMktMode) {
     const isMulti = selEnts.length >= 2;
     const ent = selEnts[0];
-    document.querySelectorAll("#heatViewTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.hview === state.heatView));
-    document.querySelectorAll("#mktModeTabs .seg-btn").forEach(b => b.classList.toggle("on", b.dataset.mmode === effectiveMktMode));
+    const onlyKw = selEnts.every(e => e.entity_type !== "stock");
+    document.querySelectorAll("#heatViewTabs .seg-btn").forEach(b => {
+      const off = b.dataset.hview === "split3" && isMulti;
+      b.disabled = off;
+      b.title = off ? "三源拆解仅适用于单个标的" : "";
+      b.classList.toggle("on", b.dataset.hview === state.heatView && !off);
+    });
+    document.querySelectorAll("#mktModeTabs .seg-btn").forEach(b => {
+      const off = onlyKw && b.dataset.mmode !== "pct";
+      b.disabled = off;
+      b.title = off ? "热词没有个股行情" : (b.dataset.mmode === "kline" && isMulti ? "进入高亮个股的 K 线，可一键返回当前对比" : "");
+      b.classList.toggle("on", b.dataset.mmode === effectiveMktMode);
+    });
     document.getElementById("lblMa").style.display = (!isMulti && effectiveMktMode === "kline") ? "" : "none";
-    document.getElementById("lblSector").style.display = effectiveMktMode === "pct" ? "" : "none";
-    document.getElementById("lblHs300").style.display = effectiveMktMode === "pct" ? "" : "none";
+    const benchUi = effectiveMktMode === "pct" || (effectiveMktMode === "excess" && !isMulti);
+    document.getElementById("lblLockBase").style.display = effectiveMktMode === "kline" ? "none" : "";
+    document.getElementById("chkLockBase").checked = !!state.lockBase;
+    document.getElementById("lblBasket").style.display = effectiveMktMode === "pct" ? "" : "none";
+    document.getElementById("lblSector").style.display = benchUi ? "" : "none";
+    document.getElementById("lblHs300").style.display = benchUi ? "" : "none";
     document.getElementById("lblXhsSub").style.display = (!isMulti && state.heatView === "xhs") ? "" : "none";
     document.getElementById("lblDySub").style.display = (!isMulti && state.heatView === "douyin" && ent.source_mask.douyin) ? "" : "none";
     document.getElementById("lblLogHeat").style.display = (isMulti && (state.heatView === "xhs" || state.heatView === "douyin")) ? "" : "none";
 
     const toastEl = document.getElementById("modeToast");
-    if (state.modeToast) {
+    const back = state.drillStash
+      ? ` <button class="icon-btn" id="drillBackBtn" type="button">← 返回 ${state.drillStash.selectedIds.length} 个标的对比</button>` : "";
+    if (state.modeToast || back) {
       toastEl.style.display = "block";
-      toastEl.textContent = state.modeToast;
+      toastEl.innerHTML = esc(state.modeToast || `正在查看 ${ent.name} 的 K 线；对比组合、区间与基日已保存。`) + back;
+      document.getElementById("drillBackBtn")?.addEventListener("click", restoreDrill);
     } else {
       toastEl.style.display = "none";
     }
   }
 
+  /* ===================== #23 宏观副图：能繁母猪 + 现货 + 期货主力 ===================== */
+  let macroGeo = null;
+  function renderMacro(allDates, s0, s1, W, padL, padR) {
+    const card = document.getElementById("macroCard");
+    const macro = state.data.macro;
+    if (!macro) {
+      card.querySelector("#macroSvg").innerHTML = "";
+      document.getElementById("macroReadout").innerHTML = `<span class="faint">宏观数据本次未发布${state.data.meta.macro_error ? "（" + esc(state.data.meta.macro_error) + "）" : ""}；不显示任何推测值。</span>`;
+      document.getElementById("macroStamp").textContent = "";
+      macroGeo = null;
+      return;
+    }
+    const dates = allDates.slice(s0, s1), n = dates.length;
+    const plotW = W - padL - padR;
+    const xOfDate = d => {
+      if (d < dates[0] || d > dates[n - 1]) return null;
+      const i = dates.indexOf(d);
+      return i < 0 ? null : padL + (i / Math.max(n - 1, 1)) * plotW;
+    };
+    const monthEnd = m => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+    const sowT = 16, sowH = 92, spotT = sowT + sowH + 34, spotH = 104, H = spotT + spotH + 24;
+    const sow = macro.sow || [];
+    const sowPts = sow.map(p => ({ ...p, date: monthEnd(p.month), x: xOfDate(monthEnd(p.month)) }));
+    const visSow = sowPts.filter(p => p.x != null);
+    const spot = (macro.spot || []).filter(p => p.date >= dates[0] && p.date <= dates[n - 1]);
+    const fut = (macro.futures?.main || []).filter(p => p.date >= dates[0] && p.date <= dates[n - 1]);
+    let svg = "";
+    // Sow pane: absolute heads only; official quarter-end points replace estimates, earlier months keep their vintage.
+    if (sow.length) {
+      const vals = sow.map(p => p.value_wan);
+      const lo = Math.min(...vals) - 40, hi = Math.max(...vals) + 40;
+      const y = v => sowT + sowH - (v - lo) / (hi - lo) * sowH;
+      for (let k = 0; k <= 2; k++) {
+        const v = lo + (hi - lo) * k / 2, yy = y(v);
+        svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/><text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${Math.round(v)}</text>`;
+      }
+      let d = "";
+      for (const p of visSow) d += `${d ? "L" : "M"}${p.x.toFixed(1)},${y(p.value_wan).toFixed(1)}`;
+      svg += `<path d="${d}" fill="none" stroke="var(--purple)" stroke-width="1.6" stroke-dasharray="${visSow.length > 1 ? "0" : "0"}"/>`;
+      for (const p of visSow) {
+        svg += p.kind === "official"
+          ? `<rect x="${(p.x - 4).toFixed(1)}" y="${(y(p.value_wan) - 4).toFixed(1)}" width="8" height="8" fill="var(--purple)"><title>${p.month} 官方 ${p.value_wan} 万头 · 公布 ${p.published_at}</title></rect>`
+          : `<circle cx="${p.x.toFixed(1)}" cy="${y(p.value_wan).toFixed(1)}" r="3.6" fill="var(--bg)" stroke="var(--purple)" stroke-width="1.5"><title>${p.month} 推算 ${p.value_wan} 万头 · 锚 ${p.anchor_month} · 公布 ${p.published_at}</title></circle>`;
+      }
+      svg += `<text x="${padL + 4}" y="${sowT - 3}" font-size="11" font-weight="600" fill="var(--muted)">能繁母猪存栏（万头）· ■ 农业农村部季末官方 ○ 机构同口径样本环比推算</text>`;
+      if (!visSow.length) svg += `<text x="${padL + plotW / 2}" y="${sowT + sowH / 2}" text-anchor="middle" font-size="12" fill="var(--faint)">当前窗口内没有月末数据点（${sow[0].month} 起）</text>`;
+      macroGeo = { ...(macroGeo || {}), ySow: y };
+    }
+    if (spot.length || fut.length) {
+      const vals = [...spot.map(p => p.price), ...fut.map(p => p.close / 1000)];
+      const lo = Math.floor(Math.min(...vals) - 0.5), hi = Math.ceil(Math.max(...vals) + 0.5);
+      const y = v => spotT + spotH - (v - lo) / (hi - lo) * spotH;
+      for (let k = 0; k <= 2; k++) {
+        const v = lo + (hi - lo) * k / 2, yy = y(v);
+        svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/><text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${v.toFixed(1)}</text>`;
+      }
+      const line = (pts, val, attrs) => {
+        let d = "", prevX = null;
+        for (const p of pts) { const x = xOfDate(p.date); if (x == null) continue; d += `${prevX == null ? "M" : "L"}${x.toFixed(1)},${y(val(p)).toFixed(1)}`; prevX = x; }
+        return d ? `<path d="${d}" fill="none" ${attrs}/>` : "";
+      };
+      svg += line(spot, p => p.price, 'stroke="var(--heat-hot)" stroke-width="1.8"');
+      svg += line(fut, p => p.close / 1000, 'stroke="var(--c-hs300)" stroke-width="1.4" stroke-dasharray="4 3"');
+      svg += `<text x="${padL + 4}" y="${spotT - 3}" font-size="11" font-weight="600" fill="var(--muted)">全国生猪现货（元/公斤，含周末）· 虚线 = 大商所生猪主力连续收盘 ÷1000</text>`;
+      macroGeo = { ...(macroGeo || {}), ySpot: y };
+    }
+    svg += `<line id="macroCross" x1="0" y1="${sowT}" x2="0" y2="${spotT + spotH}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>`;
+    card.querySelector("#macroSvg").innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="macroSvgEl">${svg}</svg>`;
+    const m = macro.meta?.sow || {};
+    document.getElementById("macroStamp").innerHTML = `官方最新 ${esc(m.latest_official_month || "—")}（${esc(m.latest_official_published_at || "—")} 公布）· 现货至 ${esc(macro.spot?.at(-1)?.date || "—")} · 期货至 ${esc(macro.futures?.main?.at(-1)?.date || "—")}`;
+    macroGeo = { ...(macroGeo || {}), W, padL, plotW, n, dates, sowPts, spotMap: new Map((macro.spot || []).map(p => [p.date, p])),
+                 futMap: new Map((macro.futures?.main || []).map(p => [p.date, p])) };
+    const el = document.getElementById("macroSvgEl");
+    el.addEventListener("pointermove", e => {
+      const r = el.getBoundingClientRect();
+      const rel = (e.clientX - r.left) / r.width * W;
+      const idx = Math.round((rel - padL) / plotW * (n - 1));
+      if (idx >= 0 && idx < n && chartGeo) chartGeo.showAtIndex(idx, null, null);
+    });
+  }
+
+  function macroAt(d) {
+    const box = document.getElementById("macroReadout");
+    const cross = document.getElementById("macroCross");
+    if (!macroGeo || !box) return;
+    const i = macroGeo.dates.indexOf(d);
+    if (cross && i >= 0) {
+      const x = macroGeo.padL + (i / Math.max(macroGeo.n - 1, 1)) * macroGeo.plotW;
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+    }
+    // Only what was published by that day: the latest point whose release date is on/before d.
+    const known = macroGeo.sowPts.filter(p => p.published_at <= d).at(-1);
+    const sp = macroGeo.spotMap.get(d), fu = macroGeo.futMap.get(d);
+    box.innerHTML = `<b>${d}</b> · 当日可见能繁：${known ? `<b>${known.value_wan}</b> 万头（${known.month} ${known.kind === "official" ? "官方" : "推算，锚 " + known.anchor_month}，${known.published_at} 公布）` : "—"}
+      · 现货 ${sp ? `<b>${sp.price.toFixed(2)}</b> 元/kg` : "—"}
+      · 期货主力 ${fu ? `<b>${(fu.close / 1000).toFixed(3)}</b> 元/kg${fu.contract ? "（" + esc(fu.contract) + "）" : ""}` : "—"}`;
+  }
+
   function renderNavigator(ent, allDates, s0, s1) {
     const totalN = allDates.length;
-    const W = 1060, H = 56, padL = 56, padR = 24, topY = 6, botY = 40;
+    const narrow = window.matchMedia("(max-width: 640px)").matches;
+    const W = narrow ? 470 : 1060, H = 56, padL = narrow ? 50 : 56, padR = narrow ? 12 : 24, topY = 6, botY = 40;
     const plotW = W - padL - padR;
     const xOf = i => padL + (i / Math.max(totalN - 1, 1)) * plotW;
 
@@ -1431,10 +1800,10 @@
     if (effectiveMktMode === "kline") {
       if (isMulti) {
         effectiveMktMode = "pct";
-        autoToast = `已同屏对比 ${selEnts.length} 个标的，行情下轨已自动切换至「相对涨跌幅」同基日比较（点「仅看当前单股」或「K 线图」可切回单股 K 线）。`;
+        autoToast = `多标的对比统一用「相对涨跌幅」；回到单股时恢复 K 线。点「K 线图」进入${state.focusEid ? "高亮" : "第一只"}个股 K 线，可返回本对比。`;
       } else if (ent.entity_type !== "stock") {
         effectiveMktMode = "pct";
-        autoToast = "板块热词无个股 K 线，已自动切换为「相对涨跌幅」展示养殖ETF与沪深300。";
+        autoToast = "热词没有个股 K 线，下轨显示所选基准的相对涨跌幅。";
       }
     } else if (effectiveMktMode === "excess" && !selStocks.length) {
       effectiveMktMode = "pct";
@@ -1463,39 +1832,37 @@
     document.getElementById("rangeBadge").textContent = `${dates[0]} ~ ${dates[n - 1]} · ${n}天`;
 
     // Benchmarks slice
-    const secAdj = state.data.benchmarks.hog_sector.adj_close.slice(s0, s1);
-    const hsAdj = state.data.benchmarks.hs300.adj_close.slice(s0, s1);
 
-    // Fixed common base day t0 across all selected stocks + benchmarks
-    let t0 = -1;
-    for (let i = 0; i < n; i++) {
-      const allStOk = selStocks.every(e => e.series.adj_close[s0 + i] != null);
-      if (allStOk && secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
+    // Common base day across all selected stocks + benchmarks: either the first common session of the
+    // window, or a locked date so zooming and panning only change the view, never the returns.
+    const secAbs = state.data.benchmarks.hog_sector.adj_close, hsAbs = state.data.benchmarks.hs300.adj_close;
+    let winBase = -1;
+    for (let i = s0; i < s1; i++) {
+      if (selStocks.every(e => e.series.adj_close[i] != null) && secAbs[i] != null && hsAbs[i] != null) { winBase = i; break; }
     }
-    if (t0 < 0) {
-      for (let i = 0; i < n; i++) {
-        if (secAdj[i] != null && hsAdj[i] != null) { t0 = i; break; }
-      }
-    }
-    const toCumPct = (arr) => {
-      if (!arr || t0 < 0) return new Array(n).fill(null);
-      let base = arr[t0];
-      let bIdx = t0;
-      if (base == null) {
-        bIdx = arr.findIndex((v, idx) => idx >= t0 && v != null);
-        base = bIdx >= 0 ? arr[bIdx] : null;
-      }
-      if (base == null) return new Array(n).fill(null);
-      return arr.map((v, i) => (i < bIdx || v == null) ? null : (v / base - 1) * 100);
+    if (winBase < 0) for (let i = s0; i < s1; i++) if (secAbs[i] != null && hsAbs[i] != null) { winBase = i; break; }
+    const lockedAbs = state.lockBase && state.baseDate ? allDates.indexOf(state.baseDate) : -1;
+    const lockOk = lockedAbs >= 0 && lockedAbs < s1;
+    const baseAbs = lockOk ? lockedAbs : winBase;
+    const t0 = baseAbs < 0 ? -1 : Math.max(0, baseAbs - s0);
+    state.lastBaseDate = baseAbs >= 0 ? allDates[baseAbs] : null;
+    const cumAbs = arr => {
+      if (!arr || baseAbs < 0) return new Array(n).fill(null);
+      let b = baseAbs;
+      while (b < s1 && arr[b] == null) b++;
+      if (b >= s1) return new Array(n).fill(null);
+      return arr.slice(s0, s1).map((v, i) => (s0 + i < b || v == null) ? null : (v / arr[b] - 1) * 100);
     };
-    const toExcessVsSec = (arr) => {
-      if (!arr || t0 < 0) return new Array(n).fill(null);
-      const stB = arr[t0], secB = secAdj[t0];
-      if (stB == null || secB == null) return new Array(n).fill(null);
-      return arr.map((v, i) => (i < t0 || v == null || secAdj[i] == null) ? null : ((v / stB) / (secAdj[i] / secB) - 1) * 100);
+    const relAbs = (arr, bench) => {
+      if (!arr || !bench || baseAbs < 0 || arr[baseAbs] == null || bench[baseAbs] == null) return new Array(n).fill(null);
+      return arr.slice(s0, s1).map((v, i) => (s0 + i < baseAbs || v == null || bench[s0 + i] == null) ? null
+        : ((v / arr[baseAbs]) / (bench[s0 + i] / bench[baseAbs]) - 1) * 100);
     };
-    const secCum = toCumPct(secAdj);
-    const hsCum = toCumPct(hsAdj);
+    const secCum = cumAbs(secAbs);
+    const hsCum = cumAbs(hsAbs);
+    const basketAbs = e => e.series.basket_ex_self || state.data.benchmarks.hog_basket?.level || [];
+    const basketOf = e => basketAbs(e).slice(s0, s1);
+    const basketCum = cumAbs(basketAbs(ent));
 
     // Pre-slice every selected entity
     const entSlices = selEnts.map((e, idx) => {
@@ -1519,9 +1886,18 @@
         emRank: (e.series.em_rank || []).slice(s0, s1),
         emPct: (e.series.em_pct || []).slice(s0, s1),
         notes: (e.series.peak_note || []).slice(s0, s1),
+        mask: (e.series.mask || []).slice(s0, s1),
+        release: (e.series.release || []).slice(s0, s1),
+        firstAvail: (e.series.first_avail || []).slice(s0, s1),
+        hRev: (e.series.h_revised || []).slice(s0, s1),
+        cXhs: (e.series.contrib_xhs || []).slice(s0, s1),
+        cDy: (e.series.contrib_dy || []).slice(s0, s1),
+        cEm: (e.series.contrib_em || []).slice(s0, s1),
+        fullMask: e.full_mask ?? 7,
         stAdj,
-        stCum: e.entity_type === "stock" ? toCumPct(stAdj) : null,
-        rsSec: e.entity_type === "stock" ? toExcessVsSec(stAdj) : null,
+        stCum: e.entity_type === "stock" ? cumAbs(e.series.adj_close) : null,
+        rsSec: e.entity_type === "stock" ? relAbs(e.series.adj_close, secAbs) : null,
+        rsBasket: e.entity_type === "stock" ? relAbs(e.series.adj_close, basketAbs(e)) : null,
       };
     });
     const p0 = entSlices[0];
@@ -1534,7 +1910,7 @@
     const pctDayArr = (ent.series.pct_chg || []).slice(s0, s1);
     const ma5Arr = computeTradingMA(qfqCloseAll, 5).slice(s0, s1);
     const ma20Arr = computeTradingMA(qfqCloseAll, 20).slice(s0, s1);
-    const rsVsHs = p0.stAdj.map((v, i) => (t0 < 0 || i < t0 || v == null || hsAdj[i] == null || p0.stAdj[t0] == null || hsAdj[t0] == null) ? null : ((v / p0.stAdj[t0]) / (hsAdj[i] / hsAdj[t0]) - 1) * 100);
+    const rsVsHs = relAbs(ent.series.adj_close, hsAbs);
 
     // Empty-source / explanatory banner
     const emptyBar = document.getElementById("emptySrcBar");
@@ -1597,9 +1973,10 @@
     emptyBar.querySelectorAll("[data-snap-start]").forEach(b => b.addEventListener("click", () => setViewRange(Number(b.dataset.snapStart), totalN - 1, totalN, true)));
 
     // Geometry
-    const narrow = showVolume && window.matchMedia("(max-width: 640px)").matches;
-    const W = narrow ? 600 : 1060;
-    const padL = 62, padR = 26;
+    // A narrower viewBox on phones keeps SVG text near its nominal size instead of shrinking to ~6px.
+    const narrow = window.matchMedia("(max-width: 640px)").matches;
+    const W = narrow ? 470 : 1060;
+    const padL = narrow ? 50 : 62, padR = narrow ? 12 : 26;
     const plotW = W - padL - padR;
     const topT = 18, topH = 176, gap = 28, botT = topT + topH + gap, botH = 198;
     const volT = botT + botH + 32, volH = 94;
@@ -1632,6 +2009,49 @@
       flush();
       return out;
     };
+
+    // Break a heat line wherever the source mix changes: a 2-source score never joins a 3-source one.
+    const buildPathSeg = (arr, yFn, keys) => {
+      let d = "", open = false, prevKey = null;
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null || !Number.isFinite(arr[i])) { open = false; continue; }
+        if (open && keys && keys[i] !== prevKey) open = false;
+        d += `${open ? "L" : "M"}${xOf(i).toFixed(1)},${yFn(arr[i]).toFixed(1)}`;
+        open = true; prevKey = keys ? keys[i] : null;
+      }
+      return d;
+    };
+    // Price lines: solid between consecutive sessions, a faint dashed bridge across closures.
+    const buildGapPaths = (arr, yFn) => {
+      let solid = "", bridge = "", prev = -1;
+      for (let i = 0; i < n; i++) {
+        if (arr[i] == null || !Number.isFinite(arr[i])) continue;
+        const pt = `${xOf(i).toFixed(1)},${yFn(arr[i]).toFixed(1)}`;
+        if (prev >= 0 && i === prev + 1) solid += `L${pt}`;
+        else {
+          if (prev >= 0) bridge += `M${xOf(prev).toFixed(1)},${yFn(arr[prev]).toFixed(1)}L${pt}`;
+          solid += `M${pt}`;
+        }
+        prev = i;
+      }
+      return { solid, bridge };
+    };
+    const gapLine = (arr, yFn, attrs, cls = "") => {
+      const g = buildGapPaths(arr, yFn);
+      return `<path ${cls} d="${g.solid}" fill="none" ${attrs}/>` +
+        (g.bridge ? `<path ${cls} d="${g.bridge}" fill="none" ${attrs.replace(/stroke-dasharray="[^"]*"/, "")} stroke-dasharray="1.5 4" opacity="0.45"/>` : "");
+    };
+    const pctTick = (v, span) => {
+      const d = span < 1.2 ? 2 : span < 6 ? 1 : 0;
+      const r = Number(v.toFixed(d));
+      return (Object.is(r, -0) || r === 0) ? "0%" : `${r > 0 ? "+" : ""}${r.toFixed(d)}%`;
+    };
+    const nearestY = (vals, py) => {
+      let best = null;
+      for (const v of vals) if (v != null && (best == null || Math.abs(v - py) < Math.abs(best - py))) best = v;
+      return best;
+    };
+    const sinceRelease = state.data.meta.first_release_since || "9999";
 
     // Weekend bands across both tracks
     const step = plotW / Math.max(n - 1, 1);
@@ -1666,16 +2086,22 @@
           topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${tv > 0 ? "+" : ""}${tv}σ</text>`;
         }
         for (const s of entSlices) {
+          const full = s.h.map((v, i) => s.mask[i] === s.fullMask ? v : null);
+          const part = s.h.map((v, i) => s.mask[i] != null && s.mask[i] !== s.fullMask ? v : null);
           const dash = s.isKw ? ' stroke-dasharray="6 3"' : "";
-          topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(s.h, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round"${dash} opacity="0.92"/>`;
+          topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPathSeg(full, yTop, s.mask)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round"${dash} opacity="0.92"/>`;
+          topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPathSeg(part, yTop, s.mask)}" fill="none" stroke="${s.color}" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.6"/>`;
         }
-        topLegend = entSlices.map(s => `<span class="legend-item interactive" data-eid="${esc(s.eid)}"><span class="sw ${s.isKw ? "dash" : ""}" style="${s.isKw ? "color:" + s.color : "background:" + s.color}"></span>${esc(s.ent.name)}${s.ent.coverage < 0.99 && !s.isKw ? '<span class="faint">(2/3)</span>' : ""}</span>`).join("");
-        yTopForCross = idx => p0.h[idx] != null ? yTop(p0.h[idx]) : null;
+        topLegend = entSlices.map(s => {
+          const n3 = s.isKw ? 2 : 3, bits = s.fullMask.toString(2).split("1").length - 1;
+          return `<span class="legend-item interactive" data-eid="${esc(s.eid)}"><span class="sw ${s.isKw ? "dash" : ""}" style="${s.isKw ? "color:" + s.color : "background:" + s.color}"></span>${esc(s.ent.name)}<span class="faint">(${bits}/${n3}${bits < 2 ? " · 无综合分" : ""})</span></span>`;
+        }).join("") + '<span class="legend-item faint">点线 = 当日来源少于该标的常规来源数，不与实线比较绝对值</span>';
+        yTopForCross = (idx, py) => { const y = nearestY(entSlices.map(s => s.h[idx] != null ? yTop(s.h[idx]) : null), py ?? 0); return y; };
       } else if (state.heatView === "xhs" || state.heatView === "douyin") {
         const isDy = state.heatView === "douyin";
         topTitle = isDy
           ? `上轨 · 多标的抖音原生综合热度对比${state.logScaleHeat ? "（对数纵轴）" : ""}`
-          : `上轨 · 多标的小红书 searchScore 原生对比${state.logScaleHeat ? "（对数纵轴）" : ""}`;
+          : `上轨 · 多标的小红书原始搜索分 searchScore（绝对量，不是相对自身指数）${state.logScaleHeat ? " · 对数纵轴" : ""}`;
         const getArr = s => isDy ? s.dyHot : s.xhsSearch;
         const vals = entSlices.flatMap(s => getArr(s)).filter(v => v != null && Number.isFinite(v) && v >= 0);
         if (vals.length) {
@@ -1718,32 +2144,23 @@
           return `<span class="legend-item interactive" data-eid="${esc(s.eid)}" style="${missing ? "opacity:0.55;" : ""}"><span class="sw ${s.isKw ? "dash" : ""}" style="${s.isKw ? "color:" + s.color : "background:" + s.color}"></span>${esc(s.ent.name)}${missing ? '<span class="faint">(未收录)</span>' : ""}</span>`;
         }).join("");
       } else if (state.heatView === "em") {
-        topTitle = `上轨 · 多标的东财人气倒序排名对比（#1 在顶部，越靠上人气越高）`;
-        const vals = entSlices.flatMap(s => s.emRank).filter(v => v != null && v > 0);
+        // Pools differ (A-share ~5,600 vs HK/US ~2,800): compare each name within its own pool.
+        topTitle = `上轨 · 东财人气市场分位（各自池子内 Top x%，越靠上越靠前；分位不代表绝对关注人数）`;
+        const vals = entSlices.flatMap(s => s.emPct).filter(v => v != null && v > 0);
         if (vals.length) {
-          const rMin = Math.max(1, Math.min(...vals));
-          const rMax = Math.max(rMin + 5, Math.max(...vals));
-          const useLog = (rMax / rMin) >= 6;
-          const mapV = v => useLog ? Math.log10(Math.max(1, v)) : v;
-          const mMin = mapV(rMin), mMax = mapV(rMax);
-          const padM = (mMax - mMin) * 0.12 || 0.2;
-          const loM = Math.max(0, mMin - padM), hiM = mMax + padM;
-          const yTop = v => topT + ((mapV(v) - loM) / (hiM - loM || 1)) * topH;
+          const lo = Math.log10(Math.max(1e-4, Math.min(...vals)) * 0.8), hi = Math.log10(Math.min(1, Math.max(...vals) * 1.25));
+          const yTop = v => topT + ((Math.log10(Math.max(1e-4, v)) - lo) / (hi - lo || 1)) * topH;
           for (let k = 0; k <= 3; k++) {
-            const mv = loM + (hiM - loM) * (k / 3);
-            const rk = Math.max(1, Math.round(useLog ? Math.pow(10, mv) : mv));
+            const pv = Math.pow(10, lo + (hi - lo) * (k / 3));
             const y = topT + (k / 3) * topH;
             topGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
-            topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">#${rk}</text>`;
+            topGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">Top ${(pv * 100).toFixed(pv < 0.01 ? 2 : 1)}%</text>`;
           }
           for (const s of entSlices) {
             if (!s.ent.source_mask.em) continue;
-            topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(s.emRank, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round" opacity="0.92"/>`;
+            topMarks += `<path class="chart-series" data-eid="${esc(s.eid)}" d="${buildPath(s.emPct, yTop, true)}" fill="none" stroke="${s.color}" stroke-width="${lineWidth}" stroke-linejoin="round" opacity="0.92"/>`;
           }
-          yTopForCross = idx => {
-            for (const s of entSlices) { if (s.emRank[idx] != null) return yTop(s.emRank[idx]); }
-            return null;
-          };
+          yTopForCross = (idx, py) => nearestY(entSlices.map(s => s.emPct[idx] != null ? yTop(s.emPct[idx]) : null), py ?? 0);
         } else {
           topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">已选标的暂无东财个股人气排名</text>`;
         }
@@ -1777,11 +2194,12 @@
         if (state.heatView === "composite") {
           topTitle = "上轨 · 综合异常热度 H (4:4:2 · σ)";
           topLegend = `
-            <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>飙升(≥2σ)</span>
+            <span class="legend-item"><span class="sw box" style="background:var(--heat-hot)"></span>飙升(≥2σ)</span>
             <span class="legend-item"><span class="sw box" style="background:var(--warn)"></span>升温(≥1σ)</span>
-            <span class="legend-item"><span class="sw box" style="background:var(--cool)"></span>降温(≤-1σ)</span>
+            <span class="legend-item"><span class="sw box" style="background:var(--heat-cold)"></span>降温(≤-1σ)</span>
           `;
           const bw = Math.max(1.8, Math.min(10, plotW / Math.max(n, 1) * 0.68));
+          const maskArr = p0.mask, relArr = p0.release, full = p0.fullMask;
           for (let i = 0; i < n; i++) {
             const hv = hArr[i];
             if (hv == null) continue;
@@ -1789,16 +2207,39 @@
             const y1 = yTop(hv);
             const y = Math.min(y1, yZeroH);
             const bh = Math.max(1.2, Math.abs(y1 - yZeroH));
-            const lowCov = covArr[i] != null && covArr[i] < 0.5;
-            topMarks += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${lowCov ? 0.35 : 0.8}"/>`;
+            const partial = maskArr[i] !== full;
+            const late = relArr[i] === 2 && dates[i] >= sinceRelease;
+            topMarks += late
+              ? `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="none" stroke="${sigmaColor(hv)}" stroke-width="1.1"/>`
+              : `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1" fill="${sigmaColor(hv)}" opacity="${partial ? 0.35 : 0.82}"/>`;
           }
-          for (const pk of (ent.peaks || []).filter(p => dates.includes(p.date))) {
-            const idx = dates.indexOf(pk.date);
+          // Source-coverage periods, labelled so 2-source and 3-source levels are read separately.
+          let runStart = -1;
+          const flushRun = end => {
+            if (runStart < 0) return;
+            const k = maskArr[runStart], bits = k.toString(2).split("1").length - 1;
+            const x0 = xOf(runStart) - bw / 2, x1 = xOf(end) + bw / 2;
+            topMarks += `<rect x="${x0.toFixed(1)}" y="${topT + 15}" width="${Math.max(2, x1 - x0).toFixed(1)}" height="3" fill="${k === full ? "var(--accent)" : "var(--faint)"}" opacity="0.55"/>`;
+            if (x1 - x0 > 70) topMarks += `<text x="${(x1 - 3).toFixed(1)}" y="${topT + 12}" text-anchor="end" font-size="9.5" fill="var(--faint)">${bits === 3 ? "三源时段" : bits === 2 ? "两源时段" : "单源时段"}</text>`;
+            runStart = -1;
+          };
+          for (let i = 0; i < n; i++) {
+            const k = hArr[i] == null ? null : maskArr[i];
+            if (runStart >= 0 && k !== maskArr[runStart]) flushRun(i - 1);
+            if (k != null && runStart < 0) runStart = i;
+          }
+          flushRun(n - 1);
+          for (const pk of (ent.peaks || [])) {
+            const idx = dates.indexOf(pk.obs_date || pk.date);
             if (idx < 0 || hArr[idx] == null) continue;
             const cx = xOf(idx), cy = yTop(hArr[idx]);
-            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--up)" stroke="var(--bg)" stroke-width="1.5"/>`;
-            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">${pk.date.slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
+            topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="var(--heat-hot)" stroke="var(--bg)" stroke-width="1.5"/>`;
+            topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 38, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--heat-hot)">${(pk.obs_date || pk.date).slice(5)} (${fmtSigned(pk.h_sigma, 1, "σ")})</text>`;
           }
+          if (!hArr.some(v => v != null)) {
+            topMarks += `<text x="${padL + plotW / 2}" y="${topT + topH / 2}" text-anchor="middle" font-size="12.5" fill="var(--muted)">${esc(ent.name)} 当前来源不足两个，不计算综合热度；可切到「东财人气」查看单源</text>`;
+          }
+          topLegend += '<span class="legend-item"><span class="sw box" style="background:var(--faint);opacity:.5"></span>淡色 = 来源少于常规</span><span class="legend-item"><span class="sw box" style="border:1px solid var(--muted);background:none"></span>空心 = 首发后补算</span>';
           yTopForCross = idx => hArr[idx] != null ? yTop(hArr[idx]) : null;
         } else {
           topTitle = "上轨 · 三源同屏标准化拆解 (σ · 看哪家平台最先起热)";
@@ -1810,10 +2251,11 @@
           topMarks += `<path d="${buildPath(xhsZ, yTop, true)}" fill="none" stroke="var(--c-xhs)" stroke-width="2" opacity="0.95"/>`;
           if (ent.source_mask.douyin) topMarks += `<path d="${buildPath(dyZ, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2" opacity="0.95"/>`;
           if (ent.source_mask.em) topMarks += `<path d="${buildPath(emZ, yTop, true)}" fill="none" stroke="var(--c-em)" stroke-width="2" opacity="0.95"/>`;
-          yTopForCross = idx => { const v = xhsZ[idx] ?? dyZ[idx] ?? emZ[idx]; return v != null ? yTop(v) : null; };
+          yTopForCross = (idx, py) => nearestY([xhsZ[idx], ent.source_mask.douyin ? dyZ[idx] : null, ent.source_mask.em ? emZ[idx] : null]
+            .map(v => v != null ? yTop(v) : null), py ?? 0);
         }
       } else if (state.heatView === "xhs") {
-        topTitle = "上轨 · 小红书蒲公英原生热度（searchScore 主线）";
+        topTitle = "上轨 · 小红书原始搜索分 searchScore（卡片上的指数 = 合成水平 ÷ 自身滚动中位数 ×100）";
         topDotColor = "var(--c-xhs)";
         topLegend = `
           <span class="legend-item"><span class="sw" style="background:var(--c-xhs)"></span>searchScore (主线)</span>
@@ -1843,10 +2285,10 @@
         }
         yTopForCross = idx => xhsSearch[idx] != null ? yTop(xhsSearch[idx]) : null;
       } else if (state.heatView === "douyin") {
-        topTitle = "上轨 · 抖音巨量算数原生指数（综合热度 + 搜索热度 + 峰值气泡）";
+        topTitle = `上轨 · 抖音巨量算数综合热度${state.showDySub ? " + 搜索热度" : ""}（事件气泡）`;
         topDotColor = "var(--c-dy)";
         topLegend = ent.source_mask.douyin
-          ? `<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>综合热度</span>${state.showDySub ? '<span class="legend-item"><span class="sw" style="background:var(--cool)"></span>搜索热度</span>' : ""}<span class="legend-item"><span class="sw box" style="background:var(--up)"></span>峰值事件气泡</span>`
+          ? `<span class="legend-item"><span class="sw" style="background:var(--c-dy)"></span>综合热度</span>${state.showDySub ? '<span class="legend-item"><span class="sw" style="background:var(--cool)"></span>搜索热度</span>' : ""}<span class="legend-item"><span class="sw box" style="background:var(--heat-hot)"></span>峰值事件气泡</span>`
           : `<span class="legend-item faint">抖音指数未收录该标的</span>`;
         if (!ent.source_mask.douyin) {
           topMarks += `<rect x="${padL + 10}" y="${topT + 26}" width="${plotW - 20}" height="${topH - 42}" rx="8" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 4"/>`;
@@ -1865,11 +2307,15 @@
           topMarks += `<path d="${buildArea(dyHot, yTop, topT + topH)}" fill="var(--c-dy)" opacity="0.14"/>`;
           topMarks += `<path d="${buildPath(dyHot, yTop, true)}" fill="none" stroke="var(--c-dy)" stroke-width="2.2"/>`;
           if (state.showDySub) topMarks += `<path d="${buildPath(dySearch, yTop, true)}" fill="none" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+          let lastLabelX = -1e9, tier = 0;
           for (let i = 0; i < n; i++) {
             if (notesArr[i] && dyHot[i] != null) {
               const cx = xOf(i), cy = yTop(dyHot[i]);
-              topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--up)" stroke="var(--bg)" stroke-width="1.6"/>`;
-              topMarks += `<text x="${cx.toFixed(1)}" y="${Math.max(topT + 15, cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--up)">🔥 ${dates[i].slice(5)}</text>`;
+              topMarks += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--heat-hot)" stroke="var(--bg)" stroke-width="1.6"/>`;
+              // Neighbouring events alternate between two label rows instead of overprinting.
+              tier = cx - lastLabelX < 46 ? 1 - tier : 0;
+              lastLabelX = cx;
+              topMarks += `<text x="${cx.toFixed(1)}" y="${(Math.max(topT + 15, cy - 8) - tier * 12).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--heat-hot)">▲ ${dates[i].slice(5)}</text>`;
             }
           }
           yTopForCross = idx => dyHot[idx] != null ? yTop(dyHot[idx]) : null;
@@ -1928,10 +2374,10 @@
 
     if (showVolume) {
       const ccy = ent.currency === "HKD" ? "HK$" : "¥";
-      botTitle = `下轨 · ${ent.name} 前复权 K 线图 (${ccy}) · 红涨绿跌`;
+      botTitle = `下轨 · ${ent.name} 前复权 K 线 (${ccy}) · ${ent.currency === "HKD" ? "港交所" : "沪深"}交易日`;
       botLegend = `
-        <span class="legend-item"><span class="sw box" style="background:var(--up)"></span>阳线(涨)</span>
-        <span class="legend-item"><span class="sw box" style="background:var(--down)"></span>阴线(跌)</span>
+        <span class="legend-item" title="收盘 ≥ 开盘：空心红；收盘 < 开盘：实心绿（与当日涨跌幅可能不同）"><span class="sw box" style="border:1.3px solid var(--up);background:var(--bg)"></span>收≥开</span>
+        <span class="legend-item"><span class="sw box" style="background:var(--down)"></span>收&lt;开</span>
         ${state.showMa ? '<span class="legend-item"><span class="sw" style="background:#f59e0b"></span>MA5</span><span class="legend-item"><span class="sw" style="background:#2563eb"></span>MA20</span>' : ""}
       `;
       const allPrices = [
@@ -1956,7 +2402,7 @@
       const maxVolume = Math.max(0, ...validVolumes);
       const lastCandle = isTd.lastIndexOf(true);
       const label = validVolumes.length
-        ? `${dates[lastCandle]} · ${volumes[lastCandle] == null ? "—" : fmtCompact(volumes[lastCandle]) + "股"}`
+        ? `区间末日 ${dates[lastCandle]} · ${volumes[lastCandle] == null ? "—" : fmtCompact(volumes[lastCandle]) + "股"}（选中日见读数）`
         : "当前区间暂无数据";
       botLegend += `<span class="legend-item">日成交量 · ${esc(label)}</span>`;
       volumeMarks = `<text x="${padL + 4}" y="${volT - 10}" font-size="${narrow ? 17 : 11}" font-weight="600" fill="var(--muted)">日成交量（股）</text>`;
@@ -1985,25 +2431,28 @@
         }
       }
       if (state.showMa) {
-        botMarks += `<path d="${buildPath(ma5Arr, yBot, false)}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9"/>`;
-        botMarks += `<path d="${buildPath(ma20Arr, yBot, false)}" fill="none" stroke="#2563eb" stroke-width="1.35" opacity="0.88"/>`;
+        botMarks += gapLine(ma5Arr.map((v, i) => isTd[i] ? v : null), yBot, 'stroke="#f59e0b" stroke-width="1.35" opacity="0.9"');
+        botMarks += gapLine(ma20Arr.map((v, i) => isTd[i] ? v : null), yBot, 'stroke="#2563eb" stroke-width="1.35" opacity="0.88"');
       }
       yBotForCross = idx => qfqCloseArr[idx] != null ? yBot(qfqCloseArr[idx]) : null;
-      botDotColor = "var(--up)";
+      botDotColor = "var(--fg)";
     } else {
       const mktWidth = selStocks.length >= 6 ? 1.65 : 2.1;
       if (effectiveMktMode === "excess") {
         activeLines = isMulti
           ? entSlices.filter(s => !s.isKw).map(s => ({ eid: s.eid, arr: s.rsSec, color: s.color, label: `${s.ent.name} 超额`, width: mktWidth, dash: "" }))
           : [
-              { eid: p0.eid, arr: p0.rsSec, color: "var(--c-stock)", label: "相对养殖ETF超额", width: 2.2, dash: "" },
-              { eid: "BENCH_HS300", arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300超额", width: 1.8, dash: ' stroke-dasharray="4 3"' },
+              { eid: p0.eid, arr: p0.rsBasket, color: "var(--c-basket)", label: "相对纯猪篮子（剔除自身）", width: 2.2, dash: "" },
+              ...(state.showSector ? [{ eid: "BENCH_SECTOR", arr: p0.rsSec, color: "var(--c-sector)", label: "相对养殖ETF", width: 1.6, dash: ' stroke-dasharray="5 3"' }] : []),
+              ...(state.showHs300 ? [{ eid: "BENCH_HS300", arr: rsVsHs, color: "var(--c-hs300)", label: "相对沪深300", width: 1.5, dash: ' stroke-dasharray="3 3"' }] : []),
             ];
-        botTitle = isMulti ? "下轨 · 各股相对养殖ETF 超额收益 RS (%)" : "下轨 · 相对超额收益 RS (%)";
+        if (isMulti) activeLines = entSlices.filter(s => !s.isKw).map(s => ({ eid: s.eid, arr: s.rsBasket, color: s.color, label: `${s.ent.name} 对篮子`, width: mktWidth, dash: "" }));
+        botTitle = isMulti ? "下轨 · 各股相对纯猪篮子（剔除自身）超额 (%)" : "下轨 · 相对超额收益 (%) · 主基准 = 纯猪篮子";
       } else {
-        const includeSector = state.showSector || hasSectorKw;
+        const includeSector = state.showSector;
         activeLines = [
           ...entSlices.filter(s => !s.isKw).map(s => ({ eid: s.eid, arr: s.stCum, color: isMulti ? s.color : "var(--c-stock)", label: s.ent.name, width: mktWidth, dash: "" })),
+          ...(state.showBasket && state.data.benchmarks.hog_basket ? [{ eid: "BENCH_BASKET", arr: isMulti || !selStocks.length ? cumAbs(state.data.benchmarks.hog_basket.level) : basketCum, color: "var(--c-basket)", label: !isMulti && p0.ent.in_hog_basket ? "纯猪篮子（剔除自身）" : "纯猪篮子", width: 1.8, dash: ' stroke-dasharray="6 2"' }] : []),
           ...(includeSector ? [{ eid: "BENCH_SECTOR", arr: secCum, color: "var(--c-sector)", label: hasSectorKw ? "养殖ETF (板块代理)" : "养殖ETF", width: 1.6, dash: ' stroke-dasharray="5 3"' }] : []),
           ...(state.showHs300 ? [{ eid: "BENCH_HS300", arr: hsCum, color: "var(--c-hs300)", label: "沪深300", width: 1.4, dash: ' stroke-dasharray="3 3"' }] : []),
         ];
@@ -2012,7 +2461,7 @@
 
       const benchOnlyLeg = activeLines.filter(l => !isMulti || l.eid.startsWith("BENCH_"));
       botLegend = benchOnlyLeg.map(l => `<span class="legend-item"><span class="sw ${l.dash ? "dash" : ""}" style="${l.dash ? "color:" + l.color : "background:" + l.color}"></span>${esc(l.label)}(%)</span>`).join("") +
-        `<span class="legend-item faint">基日: ${t0 >= 0 ? dates[t0] : "—"}</span>`;
+        `<span class="legend-item ${state.lockBase ? "" : "faint"}">基日 ${baseAbs >= 0 ? allDates[baseAbs] : "—"}${state.lockBase ? (lockOk ? "（已锁定）" : "（锁定日晚于窗口，暂用窗口首个共同交易日）") : "（随窗口首个共同交易日）"}</span>`;
 
       const allR = activeLines.flatMap(l => l.arr).filter(v => v != null && Number.isFinite(v));
       let rLo = allR.length ? Math.min(0, ...allR) : -5;
@@ -2025,14 +2474,15 @@
         const rv = rLo + (rHi - rLo) * (k / 4);
         const y = yBot(rv);
         botGrids += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--hair)" stroke-width="1"/>`;
-        botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${rv > 0 ? "+" : ""}${rv.toFixed(0)}%</text>`;
+        botGrids += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${pctTick(rv, rHi - rLo)}</text>`;
       }
       if (rLo < 0 && rHi > 0) {
         const y0 = yBot(0);
         botGrids += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - padR}" y2="${y0.toFixed(1)}" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="4 3"/>`;
       }
-      botMarks = activeLines.map(l => `<path class="chart-series" data-eid="${esc(l.eid)}" d="${buildPath(l.arr, yBot, false)}" fill="none" stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"${l.dash || ""} opacity="0.92"/>`).join("");
-      yBotForCross = idx => (activeLines[0] && activeLines[0].arr[idx] != null) ? yBot(activeLines[0].arr[idx]) : null;
+      botMarks = activeLines.map(l => gapLine(l.arr, yBot, `stroke="${l.color}" stroke-width="${l.width}" stroke-linejoin="round"${l.dash || ""} opacity="0.92"`, `class="chart-series" data-eid="${esc(l.eid)}"`)).join("");
+      botLegend += '<span class="legend-item faint">点状细线 = 休市跨越，不代表期间价格</span>';
+      yBotForCross = (idx, py) => nearestY(activeLines.map(l => l.arr[idx] != null ? yBot(l.arr[idx]) : null), py ?? 0);
     }
 
     // Event vertical markers
@@ -2057,10 +2507,19 @@
 
     const legEl = document.getElementById("chartLegend");
     legEl.innerHTML = `${topLegend}<span class="faint">|</span>${botLegend}`;
+    // Hover previews a series; a click pins it (click again or Esc to release). The pinned stock is
+    // also the one "K 线图" drills into.
+    const pinned = isMulti && state.selectedIds.includes(state.focusEid) ? state.focusEid : null;
     if (isMulti) {
       legEl.querySelectorAll(".legend-item.interactive").forEach(item => {
+        item.tabIndex = 0;
+        item.classList.toggle("pinned", item.dataset.eid === pinned);
+        item.title = "点击固定高亮；再次点击或按 Esc 取消";
         item.addEventListener("mouseenter", () => applySeriesFocus(item.dataset.eid));
-        item.addEventListener("mouseleave", () => applySeriesFocus(null));
+        item.addEventListener("mouseleave", () => applySeriesFocus(state.focusEid && state.selectedIds.includes(state.focusEid) ? state.focusEid : null));
+        const pin = () => { state.focusEid = state.focusEid === item.dataset.eid ? null : item.dataset.eid; renderDualChart(); };
+        item.addEventListener("click", pin);
+        item.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pin(); } });
       });
     }
 
@@ -2085,8 +2544,8 @@
 
     const ccy = ent.currency === "HKD" ? "HK$" : "¥";
     chartGeo = {
-      W, H, padL, padR, plotW, topT, botT, botH, n, totalN, s0, s1, dates, xOf,
-      showAtIndex(idx, clientX) {
+      W, H, padL, padR, plotW, topT, botT, botH, n, totalN, s0, s1, dates, xOf, isTd,
+      showAtIndex(idx, clientX, clientY) {
         const cross = document.getElementById("dualCross");
         const dotT = document.getElementById("crossDotTop");
         const dotB = document.getElementById("crossDotBot");
@@ -2095,20 +2554,25 @@
         if (!cross || !tip) return;
 
         const x = xOf(idx);
+        state.cursorIdx = s0 + idx;
         cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
-        const yt = yTopForCross(idx);
-        if (!isMulti && yt != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yt); dotT.setAttribute("visibility", "visible"); }
+        const svgEl = document.getElementById("dualSvg");
+        const rect = svgEl.getBoundingClientRect();
+        const py = clientY != null ? (clientY - rect.top) / rect.height * H : null;
+        // The dot sits on the series nearest the pointer, never on "the first non-empty" one.
+        const yt = yTopForCross(idx, py ?? topT + topH / 2);
+        if (yt != null) { dotT.setAttribute("cx", x); dotT.setAttribute("cy", yt); dotT.setAttribute("visibility", "visible"); }
         else dotT.setAttribute("visibility", "hidden");
-        const yb = yBotForCross(idx);
-        if (!isMulti && yb != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yb); dotB.setAttribute("visibility", "visible"); }
+        const yb = yBotForCross(idx, py ?? botT + botH / 2);
+        if (yb != null) { dotB.setAttribute("cx", x); dotB.setAttribute("cy", yb); dotB.setAttribute("visibility", "visible"); }
         else dotB.setAttribute("visibility", "hidden");
 
         const d = dates[idx];
         const ev = evMap.get(d);
 
         if (isMulti) {
-          const heatColHdr = state.heatView === "xhs" ? "小红书" : state.heatView === "douyin" ? "抖音热度" : state.heatView === "em" ? "东财排名" : "综合热度";
-          const mktColHdr = effectiveMktMode === "excess" ? "相对板块" : "区间涨跌";
+          const heatColHdr = state.heatView === "xhs" ? "小红书搜索分" : state.heatView === "douyin" ? "抖音热度" : state.heatView === "em" ? "东财名次 / 池 · 分位" : "综合热度";
+          const mktColHdr = effectiveMktMode === "excess" ? "对纯猪篮子" : "区间涨跌";
           const rowsHtml = entSlices.map(s => {
             let hVal = "—";
             if (state.heatView === "xhs") {
@@ -2116,25 +2580,30 @@
             } else if (state.heatView === "douyin") {
               hVal = !s.ent.source_mask.douyin ? '<span style="opacity:0.6;">未收录</span>' : (s.dyHot[idx] != null ? fmtCompact(s.dyHot[idx]) : "—");
             } else if (state.heatView === "em") {
-              hVal = !s.ent.source_mask.em ? '<span style="opacity:0.6;">无排名</span>' : (s.emRank[idx] != null ? `#${s.emRank[idx]}` : "—");
+              hVal = !s.ent.source_mask.em ? '<span style="opacity:0.6;">无排名</span>'
+                : (s.emRank[idx] != null ? `#${s.emRank[idx]} / ${s.emPct[idx] ? Math.round(s.emRank[idx] / s.emPct[idx]) : "—"} · Top ${(s.emPct[idx] * 100).toFixed(2)}%` : "—");
             } else {
-              hVal = s.h[idx] != null ? `${fmt(s.score[idx], 0)} (${fmtSigned(s.h[idx], 1, "σ")})` : "—";
+              const bits = s.mask[idx] != null ? s.mask[idx].toString(2).split("1").length - 1 : 0;
+              hVal = s.h[idx] != null ? `${fmt(s.score[idx], 0)} (${fmtSigned(s.h[idx], 1, "σ")}) <span style="opacity:.65">${bits}源</span>` : "—";
             }
-            const mArr = effectiveMktMode === "excess" ? s.rsSec : s.stCum;
+            const mArr = effectiveMktMode === "excess" ? s.rsBasket : s.stCum;
             const mv = mArr ? mArr[idx] : null;
-            const mTxt = s.isKw ? '<span style="opacity:0.55;">板块词</span>' : (mv != null ? `<b style="color:${mv > 0 ? "#fca5a5" : mv < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(mv, 1)}</b>` : "—");
+            const closedHere = !s.isKw && s.ent.series.adj_close[s0 + idx] == null;
+            const mTxt = s.isKw ? '<span style="opacity:0.55;">热词·不适用</span>'
+              : (mv != null ? `<b style="color:${mv > 0 ? "#fca5a5" : mv < 0 ? "#86efac" : "#e2e8f0"}">${fmtSigned(mv, 1)}</b>${closedHere ? '<span style="opacity:.6"> 休市</span>' : ""}` : (closedHere ? '<span style="opacity:.6">休市</span>' : "—"));
             return `<tr>
               <td><span class="ent-dot" style="background:${s.color};vertical-align:middle;margin-right:5px;"></span>${esc(s.ent.name)}</td>
               <td>${hVal}</td>
               <td>${mTxt}</td>
             </tr>`;
           }).join("");
-          const benchExtra = (effectiveMktMode === "pct" && (state.showSector || hasSectorKw || state.showHs300))
-            ? `<div class="tt-row" style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;opacity:0.85;"><span>基准参考</span><span>${(state.showSector || hasSectorKw) ? "养殖ETF " + fmtSigned(secCum[idx], 1) : ""}${state.showHs300 ? " · 沪深300 " + fmtSigned(hsCum[idx], 1) : ""}</span></div>`
+          const benchParts = effectiveMktMode === "pct" ? activeLines.filter(l => l.eid.startsWith("BENCH_")).map(l => `${l.label} ${fmtSigned(l.arr[idx], 1)}`) : [];
+          const benchExtra = benchParts.length
+            ? `<div class="tt-row" style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,0.12);font-size:11px;opacity:0.85;"><span>基准</span><span>${esc(benchParts.join(" · "))}</span></div>`
             : "";
           const dyNote = entSlices.map(s => s.notes[idx] ? `${s.ent.name}: ${s.notes[idx]}` : "").filter(Boolean).join("；");
           tip.innerHTML = `
-            <div class="tt-head"><span>${d}（${wd(d)}${isTd[idx] ? "" : " · 休市"}）</span><span>${selEnts.length} 标的对比</span></div>
+            <div class="tt-head"><span>${d}（${wd(d)}${mktState(s0 + idx, selEnts)}）</span><span>${selEnts.length} 标的对比</span></div>
             <table class="tt-tbl">
               <thead><tr><th>标的</th><th>${heatColHdr}</th><th>${mktColHdr}</th></tr></thead>
               <tbody>${rowsHtml}</tbody>
@@ -2165,9 +2634,18 @@
               <div class="tt-row"><span>东财异常 σ</span><span>${fmtSigned(p0.emZ[idx], 2, "σ")}</span></div>
             ` : `<div class="tt-row"><span>东财人气</span><span>板块词无个股排名</span></div>`;
           } else {
+            const m = p0.mask[idx];
+            const used = m == null ? "—" : [["小红书", 1], ["抖音", 2], ["东财", 4]].filter(([, b]) => m & b).map(([k]) => k).join("+") || "无";
+            const since = state.data.meta.first_release_since;
+            const rel = p0.release[idx] == null ? "" : p0.release[idx] === 1 ? "首发（次日早盘）"
+              : (d < since ? `v3 上线时回算（${since}），滚动窗口仍止于前一日` : "首发后补算");
             heatHtml = `
               <div class="tt-row"><span>综合热度</span><b>${fmt(p0.score[idx], 1)} (${fmtSigned(p0.h[idx], 2, "σ")})</b></div>
-              <div class="tt-row"><span>小红书 / 抖音 / 东财</span><span>${fmtSigned(p0.xhsZ[idx], 1, "σ")} / ${ent.source_mask.douyin ? fmtSigned(p0.dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(p0.emZ[idx], 1, "σ") : "无"}</span></div>
+              <div class="tt-row"><span>当日来源</span><span>${used}${m != null && m !== p0.fullMask ? "（少于常规）" : ""}</span></div>
+              <div class="tt-row"><span>贡献 小红书 / 抖音 / 东财</span><span>${fmtSigned(p0.cXhs[idx], 2, "")} / ${fmtSigned(p0.cDy[idx], 2, "")} / ${fmtSigned(p0.cEm[idx], 2, "")}</span></div>
+              <div class="tt-row"><span>单源 σ</span><span>${ent.source_mask.xhs ? fmtSigned(p0.xhsZ[idx], 1, "σ") : "无"} / ${ent.source_mask.douyin ? fmtSigned(p0.dyZ[idx], 1, "σ") : "无"} / ${ent.source_mask.em ? fmtSigned(p0.emZ[idx], 1, "σ") : "无"}</span></div>
+              ${p0.firstAvail[idx] ? `<div class="tt-row"><span>首次可得</span><span>${esc(p0.firstAvail[idx])} · ${esc(rel)}</span></div>` : ""}
+              ${p0.hRev[idx] != null ? `<div class="tt-row"><span>最新修订值</span><span>${fmtSigned(p0.hRev[idx], 2, "σ")}（图上保持首发值）</span></div>` : ""}
             `;
           }
 
@@ -2198,6 +2676,9 @@
           `;
         }
 
+        macroAt(d);
+        const ro = document.getElementById("chartReadout");
+        if (ro) ro.innerHTML = tip.innerHTML.replace(/class="tt-/g, 'class="ro-');
         tip.style.display = "block";
         const wr = wrap.getBoundingClientRect();
         let left = (clientX - wr.left) + 14;
@@ -2217,36 +2698,118 @@
       },
     };
 
+    if (pinned) applySeriesFocus(pinned);
     renderNavigator(ent, allDates, s0, s1);
+    renderMacro(allDates, s0, s1, W, padL, padR);
+    document.getElementById("viewBack").disabled = !state.viewHistory.length;
 
-    // Peaks strip inside current window (supports single or multi selected entities)
+    // Peaks are detected inside the visible window, on days with the entity's full source mix only.
     const pStrip = document.getElementById("peaksStrip");
     const winPeaks = [];
-    for (const s of entSlices) {
-      for (const pk of (s.ent.peaks || [])) {
-        if (dates.includes(pk.date)) winPeaks.push({ ...pk, name: s.ent.name, color: s.color });
-      }
+    for (const sl of entSlices) {
+      for (const pk of windowPeaks(sl.ent, s0, s1 - 1, isMulti ? 3 : 6)) winPeaks.push({ ...pk, eid: sl.eid, name: sl.ent.name, color: sl.color });
     }
-    winPeaks.sort((a, b) => b.h_sigma - a.h_sigma);
+    winPeaks.sort((a, b) => b.h - a.h);
     const shownPeaks = winPeaks.slice(0, isMulti ? 6 : 8);
+    const hasHeat = entSlices.some(sl => sl.h.some(v => v != null));
+    const srcNote = state.heatView === "composite" ? ""
+      : `<div class="small muted" style="flex-basis:100%;">以下为<b>综合热度</b>峰值，与当前「${{ xhs: "小红书", douyin: "抖音", em: "东财人气", split3: "三源拆解" }[state.heatView]}」视图不同源 <button class="icon-btn" type="button" id="peakToComposite">切回综合热度</button></div>`;
     if (!shownPeaks.length) {
-      pStrip.innerHTML = '<span class="small faint">当前窗口内无 ≥ +1.6σ 局部热度峰值</span>';
+      pStrip.innerHTML = srcNote + `<span class="small faint">${hasHeat ? "当前窗口内无 ≥ +1.6σ 的完整来源综合热度峰值" : "当前窗口内没有综合热度数据（不是“无峰值”）"}</span>`;
     } else {
-      pStrip.innerHTML = shownPeaks.map((pk, idx) => `
-        <div class="peak-chip num" data-date="${pk.date}" title="点击聚焦该峰值前后 40 天">
-          <b>${isMulti ? `<span class="ent-dot" style="background:${pk.color};vertical-align:middle;margin-right:4px;"></span>${esc(pk.name)} · ` : `峰值 #${idx + 1} · `}${pk.date}</b>
-          <span class="badge b-hot">${fmtSigned(pk.h_sigma, 2, "σ")}</span>
-          ${pk.rs_same_sector != null ? ` · 当日超额 <b class="${chgCls(pk.rs_same_sector)}">${fmtSigned(pk.rs_same_sector * 100, 1)}</b>` : ""}
+      const bName = { basket: "篮子", hog_sector: "ETF", hs300: "沪深300" };
+      const legTxt = leg => leg ? `${fmtSigned(leg.own * 100, 1)}${Object.entries(leg.excess).map(([k, v]) => ` · 超${bName[k]} ${fmtSigned(v != null ? v * 100 : null, 1)}`).join("")}` : "—";
+      pStrip.innerHTML = srcNote + shownPeaks.map(pk => `
+        <div class="peak-chip num" data-date="${pk.obs_date}" data-eid="${esc(pk.eid)}" tabindex="0" title="点击在主图上锁定该日读数">
+          <b>${isMulti ? `<span class="ent-dot" style="background:${pk.color};vertical-align:middle;margin-right:4px;"></span>` : ""}${esc(pk.name)} · 综合热度峰 · ${pk.obs_date}${pk.is_session ? "" : "（休市日）"}</b>
+          <span class="badge b-hot">${fmtSigned(pk.h, 2, "σ")}</span>
+          <div class="small muted">首次可得 ${esc(pk.first_available_at || "—")} · 可交易日 ${esc(pk.next_session || "—")}</div>
+          <div class="small">观测日 ${pk.same_day ? legTxt(pk.same_day) : '<span class="faint">休市，无当日收益</span>'}</div>
+          <div class="small">次一交易日 ${legTxt(pk.next_day)}</div>
           ${pk.note ? `<div class="small muted" style="margin-top:2px;white-space:normal;">${esc(pk.note)}</div>` : ""}
+          <button class="icon-btn peak-zoom" type="button" data-zoom="${pk.obs_date}">放大前后 20 天</button>
         </div>
       `).join("");
-      pStrip.querySelectorAll(".peak-chip").forEach(chip => {
-        chip.addEventListener("click", () => {
-          const ci = allDates.indexOf(chip.dataset.date);
-          if (ci >= 0) setViewRange(ci - 20, ci + 20, totalN, true);
+      const lockPeak = chip => {
+        const ci = allDates.indexOf(chip.dataset.date);
+        if (ci < 0) return;
+        if (isMulti) state.focusEid = chip.dataset.eid;
+        const wrap = document.getElementById("dualChartWrap");
+        wrap.scrollIntoView({ block: "center", behavior: "instant" });
+        if (isMulti) renderDualChart();
+        requestAnimationFrame(() => {
+          if (!chartGeo) return;
+          const rel = ci - chartGeo.s0;
+          const rect = document.getElementById("dualSvg").getBoundingClientRect();
+          chartGeo.showAtIndex(rel, rect.left + chartGeo.xOf(rel) / chartGeo.W * rect.width, null);
+          wrap.focus({ preventScroll: true });
         });
+      };
+      pStrip.querySelectorAll(".peak-chip").forEach(chip => {
+        chip.addEventListener("click", e => { if (!e.target.closest(".peak-zoom")) lockPeak(chip); });
+        chip.addEventListener("keydown", e => { if (e.key === "Enter") lockPeak(chip); });
       });
+      pStrip.querySelectorAll(".peak-zoom").forEach(btn => btn.addEventListener("click", () => {
+        const ci = allDates.indexOf(btn.dataset.zoom);
+        if (ci < 0) return;
+        setViewRange(ci - 20, ci + 20, totalN, true);
+        requestAnimationFrame(() => requestAnimationFrame(() => lockPeak(btn.closest(".peak-chip"))));
+      }));
     }
+    document.getElementById("peakToComposite")?.addEventListener("click", () => { state.heatView = "composite"; renderDualChart(); });
+  }
+
+  // A-share and HK calendars differ; say which market is closed instead of a blanket "休市".
+  function mktState(absIdx, ents) {
+    const b = state.data.benchmarks;
+    const cn = b.is_trading_day[absIdx], hk = (b.is_trading_day_hk || [])[absIdx];
+    const hasHk = ents.some(e => e.currency === "HKD"), hasCn = ents.some(e => e.currency !== "HKD");
+    if (hasHk && hasCn) return cn && hk ? "" : !cn && !hk ? " · 两地休市" : !cn ? " · A股休市、港股交易" : " · 港股休市、A股交易";
+    return (hasHk ? hk : cn) ? "" : " · 休市";
+  }
+
+  // Same rules as the exporter's _detect_peaks: full source mask, local max >= 1.6σ, 5-day spacing.
+  // Returns run from the last close before the next session; a closed-day peak has no same-day return.
+  function windowPeaks(e, i0, i1, maxPeaks = 3) {
+    const s = e.series, full = e.full_mask ?? 7, n = s.dates.length;
+    // Local maxima are judged on the full series (window edges never create or hide a peak), then filtered.
+    const ok = i => i >= 0 && i < n && s.h[i] != null && (s.mask ? s.mask[i] === full : true);
+    const cands = [];
+    for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) {
+      if (!ok(i) || s.h[i] < 1.6) continue;
+      if (s.h[i] >= (ok(i - 1) ? s.h[i - 1] : -99) && s.h[i] >= (ok(i + 1) ? s.h[i + 1] : -99)) cands.push(i);
+    }
+    cands.sort((a, b) => s.h[b] - s.h[a]);
+    const chosen = [];
+    for (const i of cands) { if (chosen.every(j => Math.abs(i - j) >= 5)) chosen.push(i); if (chosen.length >= maxPeaks) break; }
+    const isStock = e.entity_type === "stock";
+    const own = isStock ? s.adj_close : state.data.benchmarks.hog_sector.adj_close;
+    const benches = isStock
+      ? { basket: s.basket_ex_self || state.data.benchmarks.hog_basket?.level || [], hog_sector: state.data.benchmarks.hog_sector.adj_close }
+      : { hs300: state.data.benchmarks.hs300.adj_close };
+    const prevSession = (arr, k) => { for (let j = k - 1; j >= 0; j--) if (arr[j] != null) return j; return -1; };
+    const nextSession = (arr, k) => { for (let j = k + 1; j < n; j++) if (arr[j] != null) return j; return -1; };
+    const ret = (arr, a, b) => (a >= 0 && b >= 0 && arr[a] != null && arr[b] != null) ? arr[b] / arr[a] - 1 : null;
+    const leg = (start, end) => {
+      if (start < 0 || end < 0) return null;
+      const base = prevSession(own, start), r = ret(own, base, end);
+      if (r == null) return null;
+      const excess = {};
+      for (const [k, b] of Object.entries(benches)) { const br = ret(b, base, end); excess[k] = br == null ? null : (1 + r) / (1 + br) - 1; }
+      return { own: r, excess };
+    };
+    return chosen.map(i => {
+      const nx = nextSession(own, i);
+      return {
+        obs_date: s.dates[i], h: s.h[i], note: s.peak_note?.[i] || null,
+        first_available_at: s.first_avail?.[i] || null,
+        is_session: own[i] != null,
+        next_session: nx >= 0 ? s.dates[nx] : null,
+        same_day: own[i] != null ? leg(i, i) : null,
+        next_day: leg(nx, nx),
+        post_5d: (() => { let k = nx; for (let c = 0; c < 4 && k >= 0; c++) k = nextSession(own, k); return leg(nx, k); })(),
+      };
+    });
   }
 
   function bindChartInteractions() {
@@ -2290,16 +2853,16 @@
         }
         return;
       }
-      showAtX(e.clientX);
+      showAtX(e.clientX, e.clientY);
     });
-    function showAtX(clientX) {
+    function showAtX(clientX, clientY) {
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
       const relX = (clientX - rect.left) / rect.width * chartGeo.W;
       if (relX < chartGeo.padL || relX > chartGeo.W - chartGeo.padR) { chartGeo.hideCross(); return; }
       const idx = Math.max(0, Math.min(chartGeo.n - 1, Math.round((relX - chartGeo.padL) / chartGeo.plotW * (chartGeo.n - 1))));
-      chartGeo.showAtIndex(idx, clientX);
+      chartGeo.showAtIndex(idx, clientX, clientY);
     }
     const endPan = () => {
       panDrag = null;
@@ -2314,22 +2877,37 @@
     });
 
     // Cursor-centered mouse wheel zoom (60fps)
+    // Wheel zoom needs Ctrl/⌘ (trackpad pinch sends ctrlKey) so ordinary page scrolling never zooms.
+    // The window is kept as floats and the two factors are exact inverses, so N steps in + N out return
+    // to the same window unless a data boundary was hit.
+    let wheelHintTimer = 0;
+    if (matchMedia("(pointer: coarse)").matches) {
+      document.getElementById("navHint").textContent = "滑块：拖把手截区间 · 拖中间平移 · 双击重置 · 主图双指缩放、单指横滑平移";
+    }
     chartWrap.addEventListener("wheel", e => {
       if (!chartGeo) return;
       const svg = document.getElementById("dualSvg");
       if (!svg) return;
+      if (!e.ctrlKey && !e.metaKey) {
+        const hint = document.getElementById("navHint");
+        hint.classList.add("flash");
+        hint.dataset.orig = hint.dataset.orig || hint.textContent;
+        hint.textContent = "按住 Ctrl / ⌘ 再滚动可缩放主图";
+        clearTimeout(wheelHintTimer);
+        wheelHintTimer = setTimeout(() => { hint.textContent = hint.dataset.orig; hint.classList.remove("flash"); }, 1400);
+        return;
+      }
       e.preventDefault();
       const rect = svg.getBoundingClientRect();
       const relX = (e.clientX - rect.left) / rect.width * chartGeo.W;
       const anchor = Math.max(0, Math.min(1, (relX - chartGeo.padL) / chartGeo.plotW));
-      const curSpan = state.viewEnd - state.viewStart + 1;
-      const factor = e.deltaY < 0 ? 0.84 : 1.18;
-      let nextSpan = Math.round(curSpan * factor);
-      if (nextSpan === curSpan) nextSpan = e.deltaY < 0 ? curSpan - 2 : curSpan + 2;
-      nextSpan = Math.max(MIN_SPAN, Math.min(chartGeo.totalN, nextSpan));
-      const anchorIdx = state.viewStart + anchor * (curSpan - 1);
-      const ns = Math.round(anchorIdx - anchor * (nextSpan - 1));
-      setViewRange(ns, ns + nextSpan - 1, chartGeo.totalN, true);
+      const z = state.zoomF || { start: state.viewStart, span: state.viewEnd - state.viewStart + 1 };
+      const factor = e.deltaY < 0 ? 0.8 : 1.25;
+      const span = Math.max(MIN_SPAN, Math.min(chartGeo.totalN, z.span * factor));
+      const anchorIdx = z.start + anchor * (z.span - 1);
+      const start = Math.max(0, Math.min(chartGeo.totalN - span, anchorIdx - anchor * (span - 1)));
+      setViewRange(Math.round(start), Math.round(start) + Math.round(span) - 1, chartGeo.totalN, true, true);
+      state.zoomF = { start, span };
     }, { passive: false });
 
     // Mobile 2-finger pinch zoom & 1-finger horizontal swipe
@@ -2378,11 +2956,56 @@
     chartWrap.addEventListener("touchend", e => {
       if (touchState?.mode === "pan" && !touchState.lockedHoriz && !e.touches.length) {
         const { clientX, clientY } = e.changedTouches[0];
-        if (Math.hypot(clientX - touchState.startX, clientY - touchState.startY) < 8) showAtX(clientX);
+        if (Math.hypot(clientX - touchState.startX, clientY - touchState.startY) < 8) showAtX(clientX, clientY);
       }
       touchState = null;
     }, { passive: true });
     chartWrap.addEventListener("touchcancel", () => { touchState = null; }, { passive: true });
+
+    // Exact day selection without pixel hunting (390px / 1Y): step through the stock's own sessions.
+    const step = dir => {
+      if (!chartGeo) return;
+      const td = chartGeo.isTd;
+      let rel = state.cursorIdx != null ? state.cursorIdx - chartGeo.s0 : (dir > 0 ? -1 : chartGeo.n);
+      do { rel += dir; } while (rel >= 0 && rel < chartGeo.n && !td[rel]);
+      if (rel < 0 || rel >= chartGeo.n) {
+        const span = state.viewEnd - state.viewStart + 1;
+        const abs = Math.max(0, Math.min(chartGeo.totalN - 1, chartGeo.s0 + rel));
+        state.cursorIdx = abs;
+        const ns = dir > 0 ? Math.min(chartGeo.totalN - span, abs - span + 1) : Math.max(0, abs);
+        setViewRange(Math.max(0, ns), Math.max(0, ns) + span - 1, chartGeo.totalN, true);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (chartGeo) chartGeo.showAtIndex(Math.max(0, Math.min(chartGeo.n - 1, abs - chartGeo.s0)), null, null);
+        }));
+        return;
+      }
+      const rect = document.getElementById("dualSvg").getBoundingClientRect();
+      chartGeo.showAtIndex(rel, rect.left + chartGeo.xOf(rel) / chartGeo.W * rect.width, null);
+    };
+    chartWrap.addEventListener("keydown", e => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step(e.key === "ArrowRight" ? 1 : -1); }
+      if (e.key === "Escape") {
+        chartGeo?.hideCross();
+        if (state.focusEid) { state.focusEid = null; renderDualChart(); }
+      }
+    });
+    document.getElementById("stepPrev").addEventListener("click", () => step(-1));
+    document.getElementById("viewBack").addEventListener("click", () => {
+      const prev = state.viewHistory.pop();
+      if (!prev || !chartGeo) return;
+      state.presetDays = prev[2];
+      document.querySelectorAll("#winPills .pill").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === state.presetDays));
+      setViewRange(prev[0], prev[1], chartGeo.totalN, false);
+    });
+    document.getElementById("viewReset").addEventListener("click", () => {
+      if (!chartGeo) return;
+      pushViewHistory();
+      state.presetDays = 90;
+      document.querySelectorAll("#winPills .pill").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === 90));
+      const span = Math.min(90, chartGeo.totalN);
+      setViewRange(chartGeo.totalN - span, chartGeo.totalN - 1, chartGeo.totalN, false);
+    });
+    document.getElementById("stepNext").addEventListener("click", () => step(1));
 
     // 2) Bottom Navigator / Brush: left handle resize, right handle resize, center body pan, track click, dblclick reset
     let navDrag = null;
@@ -2395,7 +3018,7 @@
       return Math.round(frac * (navGeo.totalN - 1));
     };
     navWrap.addEventListener("pointerdown", e => {
-      if (!navGeo) return;
+      if (!navGeo || !e.target.closest || !e.target.closest("#navSvg")) return;
       const target = e.target;
       const hitL = target.closest && target.closest("#navHandleL");
       const hitR = target.closest && target.closest("#navHandleR");
@@ -2433,30 +3056,38 @@
     });
     navWrap.addEventListener("pointerup", () => { navDrag = null; });
     navWrap.addEventListener("pointercancel", () => { navDrag = null; });
-    navWrap.addEventListener("dblclick", () => {
-      if (!navGeo) return;
+    navWrap.addEventListener("dblclick", e => {
+      if (!navGeo || !e.target.closest?.("#navSvg")) return;
       state.presetDays = 9999;
       document.querySelectorAll("#winPills .pill").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === 9999));
       setViewRange(0, navGeo.totalN - 1, navGeo.totalN, false);
     });
   }
 
-  /* ===================== 第 2 屏：7 企分级全景表 ===================== */
+  /* ===================== 核心 8 企分级全景表 ===================== */
+  const bitCount = m => m == null ? 0 : m.toString(2).split("1").length - 1;
+  function sortArrows(selector, key, dir, attr) {
+    document.querySelectorAll(selector).forEach(th => {
+      const on = th.dataset[attr] === key;
+      th.setAttribute("aria-sort", on ? (dir > 0 ? "ascending" : "descending") : "none");
+      th.querySelector(".sort-ind").textContent = on ? (dir > 0 ? "↑" : "↓") : "↕";
+    });
+  }
   function renderTierTable() {
     const stocks = state.data.entities.filter(e => e.entity_type === "stock");
     const enrich = e => {
       const m = getEntityLiveMarket(e);
-      return { e, m, px: m.px, rs20: e.latest.rs_20d_sector, score: e.latest.score, emPct: e.latest.em_pct_rank };
+      return { e, m, px: m.px, rs20: e.latest.rs_20d_basket, score: e.latest.score, emPct: e.latest.em_pct_rank };
     };
     const sortWithinGroup = list => {
       if (!state.sortKey) return list;
       return [...list].sort((a, b) => {
-        // When sorting by score, keep 3/3 and 2/3 strictly partitioned so absolute scores are never mixed!
+        // Absolute heat scores are only comparable inside one coverage group; EM ranks only inside one pool.
         if (state.sortKey === "score") {
-          const ga = a.e.coverage >= 0.99 ? 0 : 1;
-          const gb = b.e.coverage >= 0.99 ? 0 : 1;
-          if (ga !== gb) return ga - gb;
+          const ga = bitCount(a.e.full_mask), gb = bitCount(b.e.full_mask);
+          if (ga !== gb) return gb - ga;
         }
+        if (state.sortKey === "emPct" && a.e.em_pool_type !== b.e.em_pool_type) return a.e.em_pool_type === "cn_a" ? -1 : 1;
         const av = a[state.sortKey], bv = b[state.sortKey];
         if (av == null && bv == null) return 0;
         if (av == null) return 1;
@@ -2464,6 +3095,7 @@
         return (av - bv) * state.sortDir;
       });
     };
+    sortArrows("#tierSection + .framed th.sortable", state.sortKey, state.sortDir, "sort");
 
     const t1 = sortWithinGroup(stocks.filter(e => e.tier === 1).map(enrich));
     const t2 = sortWithinGroup(stocks.filter(e => e.tier === 2).map(enrich));
@@ -2472,10 +3104,11 @@
       const l = e.latest;
       const sel = state.selectedIds.includes(e.entity_id);
       const ccy = e.currency === "HKD" ? "HK$" : "¥";
-      const isFull = e.coverage >= 0.99;
-      const poolLbl = e.em_pool_type === "hk_us" ? "港美" : "A股";
+      const k = bitCount(e.full_mask);
+      const poolLbl = e.em_pool_type === "hk_us" ? "港美池" : "A股池";
       const pctStr = l.em_pct_rank != null ? `Top ${(l.em_pct_rank * 100).toFixed(1)}%` : "—";
-      return `<tr class="entity-row ${sel ? "selected" : ""}" data-eid="${esc(e.entity_id)}">
+      const covTxt = k >= 3 ? "3/3 源" : k === 2 ? "2/3 源" : `${k}/3 源`;
+      return `<tr class="entity-row ${sel ? "selected" : ""}" data-eid="${esc(e.entity_id)}" tabindex="0">
         <td>
           <div class="ent-name">
             <span>${esc(e.name)}</span>
@@ -2488,167 +3121,406 @@
           <b>${ccy}${fmt(m.px, 2)}</b>
           <div class="small ${chgCls(m.pct)}">${fmtSigned(m.pct)}</div>
           <div class="small muted">${esc(m.quoteAt.slice(5))}</div>
+          ${liveRef(m)}
         </td>
-        <td class="n ${chgCls(l.rs_20d_sector)}"><b>${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}</b>
-          <div class="small muted">${l.rs_start.slice(5)} → ${l.rs_end.slice(5)}</div></td>
+        <td class="n ${chgCls(l.rs_20d_basket)}"><b>${fmtSigned(l.rs_20d_basket != null ? l.rs_20d_basket * 100 : null, 1)}</b>
+          <div class="small muted">${l.rs_basket_start ? `${l.rs_basket_start.slice(5)} → ${(l.rs_basket_end || "").slice(5)}` : "篮子基准缺失"}</div>
+          <div class="small faint">对ETF ${fmtSigned(l.rs_20d_sector != null ? l.rs_20d_sector * 100 : null, 1)}${l.rs_start ? ` · ${l.rs_start.slice(5)} → ${(l.rs_end || "").slice(5)}` : ""}</div></td>
         <td class="n">
-          <b>${fmt(l.score, 0)}</b>
+          ${l.score != null ? `<b>${fmt(l.score, 0)}</b>
           <div class="small muted">${l.heat_date?.slice(5) || "—"}</div>
-          <span class="badge ${sigmaBadgeCls(l.h_sigma)}">${fmtSigned(l.h_sigma, 2, "σ")}</span>
+          <span class="badge ${sigmaBadgeCls(l.h_sigma)}">${fmtSigned(l.h_sigma, 2, "σ")}</span>` : `<span class="faint small">不足两源<br>不出综合分</span>`}
         </td>
-        <td><span class="badge ${isFull ? "b-full" : "b-part"}">${esc(e.coverage_badge)}</span></td>
+        <td><span class="cov-tag ${k >= 3 ? "full" : ""}" title="${esc(e.coverage_badge)}">${covTxt}</span>
+          <div class="small faint">${esc(e.coverage_badge)}</div></td>
         <td class="n">
-          <span class="faint small">${poolLbl}</span> <b>#${l.em_rank || "—"}</b>
-          <div class="small faint">${l.heat_date?.slice(5) || "—"} · ${pctStr}</div>
+          <span class="faint small">${poolLbl}</span> <b>${pctStr}</b>
+          <div class="small faint">#${l.em_rank || "—"} / ${l.em_pool_size || "—"} · ${l.heat_date?.slice(5) || "—"}</div>
         </td>
         <td>${sparkSvg(e.series.score.slice(-30), sigmaColor(l.h_sigma), 84, 22)}</td>
       </tr>`;
     };
 
-    let html = `<tr class="group-row"><td colspan="7">★ 一级核心（2 股 · 同等置顶）</td></tr>` + t1.map(renderRow).join("");
-    html += `<tr class="group-row"><td colspan="7">二级关注（5 股 · ${state.tier2Open ? "已展开" : "已折叠"}）</td></tr>`;
+    let html = `<tr class="group-row"><td colspan="7">★ 一级核心（${t1.length} 股 · 同等置顶）</td></tr>` + t1.map(renderRow).join("");
+    html += `<tr class="group-row"><td colspan="7">二级关注（${t2.length} 股 · ${state.tier2Open ? "已展开" : "已折叠"}）</td></tr>`;
     if (state.tier2Open) html += t2.map(renderRow).join("");
 
     const body = document.getElementById("tierTableBody");
     body.innerHTML = html;
     body.querySelectorAll("tr.entity-row").forEach(tr => {
       tr.addEventListener("click", () => selectEntity(tr.dataset.eid, true));
+      tr.addEventListener("keydown", e => { if (e.key === "Enter") selectEntity(tr.dataset.eid, true); });
     });
   }
 
-  /* ===================== 第 3 屏：轻量估值对比与小沙盘 ===================== */
+  /* ===================== 885573 · 33 股底表（#12） ===================== */
+  function renderUniverse() {
+    const uni = state.data.universe || [];
+    const body = document.getElementById("uniTableBody");
+    if (!uni.length) {
+      body.innerHTML = '<tr><td colspan="8" class="faint">本期数据未包含板块底表</td></tr>';
+      return;
+    }
+    const f = state.uniFilter;
+    let rows = uni.filter(u => f.pool === "all" || u.pool === f.pool)
+      .filter(u => u.hog_rev_share == null ? !f.hideMissing && f.minShare === 0 : u.hog_rev_share >= f.minShare / 100);
+    const { key, dir } = state.uniSort;
+    rows = [...rows].sort((a, b) => {
+      if (key === "em_pct" && a.em_pool_type !== b.em_pool_type) return a.em_pool_type === "cn_a" ? -1 : 1;
+      const av = a[key], bv = b[key];
+      if (av == null && bv == null) return a.entity_id < b.entity_id ? -1 : 1;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return (av - bv) * dir;
+    });
+    sortArrows("#uniTable th.sortable", key, dir, "usort");
+    document.getElementById("uniShareVal").textContent = `${f.minShare}%`;
+    document.getElementById("uniCount").textContent = `显示 ${rows.length} / ${uni.length}`;
+    const pct = v => v == null ? null : v * 100;
+    body.innerHTML = rows.map(u => {
+      const ccy = u.currency === "HKD" ? "HK$" : "¥";
+      const share = u.hog_rev_share != null
+        ? `<b>${fmt(u.hog_rev_share * 100, 1)}%</b><div class="small faint clamp2" title="${esc(u.hog_rev_basis || "")}">${esc(u.hog_rev_period || "")} · ${esc(u.hog_rev_label || "")}</div>
+           ${u.hog_rev_reference_share != null ? `<div class="small faint">参考：${esc(u.hog_rev_reference_label)} ${fmt(u.hog_rev_reference_share * 100, 1)}%</div>` : ""}`
+        : `<span class="gray-cell">缺失</span><div class="small faint clamp2" title="${esc(u.hog_rev_reason || "")}">${esc(u.hog_rev_reason || "")}</div>
+           ${u.hog_rev_reference_share != null ? `<div class="small faint" title="口径不可比，不参与筛选与排序">参考：${esc(u.hog_rev_reference_label)} ${fmt(u.hog_rev_reference_share * 100, 1)}%</div>` : ""}`;
+      const other = u.other_equity_tools_yi ? `含其他权益工具 ${fmt(u.other_equity_tools_yi, 2)} 亿；PB 分母扣除后 ${fmt(u.parent_equity_yi - u.other_equity_tools_yi, 2)} 亿` : "无其他权益工具";
+      const isHalf = u.report_period && !u.report_period.endsWith("Q3");
+      return `<tr>
+        <td><div class="ent-name"><span>${esc(u.name)}</span><span class="mono small faint">${esc(u.entity_id)}</span>
+          ${u.pool === "core" ? '<span class="badge b-full">核心</span>' : ""}${u.in_hog_basket ? '<span class="badge b-part" title="等权纯生猪篮子成员">篮子</span>' : ""}</div></td>
+        <td class="n">${share}</td>
+        <td class="n">${u.close != null ? `<b>${ccy}${fmt(u.close, 2)}</b><div class="small ${chgCls(u.pct_1d)}">${fmtSigned(u.pct_1d)}</div><div class="small ${u.price_stale ? "gray-cell" : "muted"}">${esc((u.price_date || "").slice(5))}${u.price_stale ? " · 非最新" : ""}</div>` : '<span class="faint">—</span>'}</td>
+        <td class="n">${u.ret_20d != null ? `<span class="${chgCls(u.ret_20d)}">${fmtSigned(pct(u.ret_20d), 1)}</span>` : "—"}<div class="small ${chgCls(u.rs_20d_basket)}">对篮子 ${fmtSigned(pct(u.rs_20d_basket), 1)}</div></td>
+        <td class="n">${u.pb != null ? fmt(u.pb, 2) + "x" : "—"}</td>
+        <td class="n">${fmt(u.mcap_yi_cny, 1)}</td>
+        <td class="n">${u.em_pct != null ? `<b>Top ${fmt(u.em_pct * 100, 1)}%</b><div class="small faint">${u.em_pool_type === "hk_us" ? "港美池" : "A股池"} #${u.em_rank}/${u.em_pool_size}</div>` : '<span class="faint">—</span>'}</td>
+        <td><span class="${isHalf ? "badge b-hk" : ""}">${esc(u.report_period)}</span> <span class="small faint">公告 ${esc(u.notice_date)}</span>
+          ${u.verify_source ? ` <a class="small" href="${esc(u.verify_source)}" target="_blank" rel="noopener">原文</a>` : ""}
+          <div class="small faint">归母权益 ${fmt(u.parent_equity_yi, 2)} 亿（${other}）</div></td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="8" class="faint">没有满足筛选条件的股票</td></tr>';
+  }
+
+  /* ===================== 估值对比与小沙盘 ===================== */
   function renderValuationTable() {
-    const stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.valuation);
+    let stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.valuation);
+    const { key, dir } = state.valSort;
+    if (key) {
+      const val = e => { const m = getEntityLiveMarket(e); return { mcap: m.mcapCny, pb: m.pb, debt: e.valuation.debt_ratio, mcapHead: m.mcapHead, evHead: e.valuation.net_debt_yi != null ? m.evHead : null }[key]; };
+      stocks = [...stocks].sort((a, b) => { const x = val(a), y = val(b); return x == null ? 1 : y == null ? -1 : (x - y) * dir; });
+    }
+    sortArrows("th.sortable[data-vsort]", key, dir, "vsort");
     document.getElementById("valTableBody").innerHTML = stocks.map(e => {
       const m = getEntityLiveMarket(e);
       const v = e.valuation;
+      const eqNote = `PB = 收盘价 ÷ 每股净资产；净资产取 ${v.report_period} 归母权益 ${v.parent_equity_yi} 亿${v.other_equity_tools_yi ? ` − 其他权益工具 ${v.other_equity_tools_yi} 亿` : ""}`;
+      const evNote = v.net_debt_yi != null ? `EV = 市值 + 净债务 ${v.net_debt_yi} 亿（${v.report_period}；${v.net_debt_basis || ""}）` : (v.net_debt_reason || "净债务未按统一口径核验，不给 EV");
       const debtNote = v.debt_ratio_note ? ` title="${esc(v.debt_ratio_note)}"` : "";
+      const cost = v.cost_latest_kg == null ? '<span class="faint">未披露</span>'
+        : `<span class="${v.cost_stale ? "gray-cell" : ""}" title="${esc((v.cost_basis || "") + (v.cost_source ? " · 来源 " + v.cost_source : ""))}">${fmt(v.cost_latest_kg, 1)} 元/kg</span>
+           <div class="small ${v.cost_stale ? "gray-cell" : "faint"}">${v.cost_month ? esc(v.cost_month) + (v.cost_stale ? ` · ${v.cost_age_days} 天前，已过期` : "") : "月份未标注 · 置灰"}</div>`;
       return `<tr>
         <td><b>${esc(e.name)}</b> <span class="mono small faint">${esc(e.entity_id)}</span>${e.currency === "HKD" ? ' <span class="badge b-hk">HKD折算</span>' : ""}</td>
-        <td class="n"><b>${fmt(m.mcapCny, 1)}</b></td>
-        <td class="n"><b>${fmt(m.pb, 2)}x</b> <span class="faint small">(中位 ${fmt(v.pb_hist_median, 2)}x)</span></td>
+        <td><span class="${v.report_period.endsWith("Q3") ? "" : "badge b-hk"}">${esc(v.report_period)}</span><div class="small faint">公告 ${esc(v.notice_date)}${v.verify_source ? ` · <a href="${esc(v.verify_source)}" target="_blank" rel="noopener">原文</a>` : ""}</div></td>
+        <td class="n"><b>${fmt(m.mcapCny, 1)}</b><div class="small faint">${esc((v.price_date || "").slice(5))} 收盘</div></td>
+        <td class="n" title="${esc(eqNote + "；历史区间：" + (v.pb_hist_basis || "—"))}"><b>${fmt(m.pb, 2)}x</b> <span class="faint small">${v.pb_hist_median != null ? `(中位 ${fmt(v.pb_hist_median, 2)}x)` : "(无免费历史)"}</span></td>
         <td class="n"${debtNote}>${fmt(v.debt_ratio * 100, 1)}%${v.debt_ratio_note ? ' <span class="faint small">*</span>' : ""}</td>
-        <td class="n">${fmt(v.run_rate_heads_wan, 0)}</td>
-        <td class="n">${fmt(m.mcapHead, 0)}</td>
-        <td class="n"><b>${fmt(m.evHead, 0)}</b></td>
-        <td class="n">${v.cost_latest_kg != null ? fmt(v.cost_latest_kg, 1) + " 元/kg" : '<span class="faint">未披露</span>'}</td>
+        <td class="n" title="${esc(v.run_rate_basis || "公司公告年化出栏口径")}；2027 假设 ${v.v_2027_base_wan ?? "—"} 万头">${fmt(v.run_rate_heads_wan, 0)}</td>
+        <td class="n" title="市值 ÷ 年化出栏">${fmt(m.mcapHead, 0)}</td>
+        <td class="n" title="${esc(evNote)}"><b>${v.net_debt_yi != null ? fmt(m.evHead, 0) : '<span class="faint">—</span>'}</b></td>
+        <td class="n">${cost}</td>
       </tr>`;
     }).join("");
   }
 
+  function futuresAnchor() {
+    const a = state.data.macro?.futures?.anchor_2027;
+    if (a && a.simple_mean_kg) return { kg: a.simple_mean_kg, oi: a.price_kg, date: a.date, contracts: a.contracts, live: true };
+    const fb = state.data.meta.sandbox?.futures_anchor_fallback;
+    return fb ? { kg: fb.value_kg, oi: null, date: fb.as_of, contracts: fb.contracts, live: false } : null;
+  }
+  function sbCostBase(v) {
+    if (v.cost_target_2027_kg != null) return { kg: v.cost_target_2027_kg, label: "公司 2027 成本目标" };
+    if (v.cost_latest_kg != null && !v.cost_stale) return { kg: v.cost_latest_kg, label: `${v.cost_month} 完全成本` };
+    return null;
+  }
+
   function renderMiniSandbox() {
-    const ent = state.data.entities.find(e => e.entity_id === state.sbEntity) || state.data.entities[0];
-    const m = getEntityLiveMarket(ent);
-    const v = ent.valuation;
+    const stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.valuation);
+    const pills = document.getElementById("sbEntityPills");
+    if (pills.dataset.built !== "1") {
+      pills.innerHTML = stocks.map(e => `<button class="pill" data-eid="${esc(e.entity_id)}" type="button">${esc(e.name)}</button>`).join("");
+      pills.dataset.built = "1";
+      pills.querySelectorAll(".pill").forEach(btn => btn.addEventListener("click", () => {
+        const { costAdj, targetPb, bvpsAdj, pe } = state.sbParams;
+        state.sbByEnt[state.sbEntity] = { costAdj, targetPb, bvpsAdj, pe };
+        state.sbEntity = btn.dataset.eid;
+        Object.assign(state.sbParams, state.sbByEnt[state.sbEntity] || { costAdj: 0, targetPb: null, bvpsAdj: 0, pe: 10 });
+        renderMiniSandbox();
+      }));
+    }
+    if (!stocks.some(e => e.entity_id === state.sbEntity)) state.sbEntity = stocks[0].entity_id;
+    pills.querySelectorAll(".pill").forEach(b => b.classList.toggle("on", b.dataset.eid === state.sbEntity));
+    document.querySelectorAll("#sbModePills .pill").forEach(b => b.classList.toggle("on", b.dataset.mode === state.sbMode));
+
+    const ent = stocks.find(e => e.entity_id === state.sbEntity);
+    const v = ent.valuation, m = getEntityLiveMarket(ent);
     const ctrl = document.getElementById("sbControls");
+    const sb = state.data.meta.sandbox || { hog_price_min_kg: 8, hog_price_max_kg: 20, hog_price_step_kg: 0.1 };
+    const anchor = futuresAnchor();
+    if (state.sbParams.hogPrice == null) state.sbParams.hogPrice = anchor ? anchor.kg : 12;
+    const own = v.pb_hist_median;
+    if (state.sbParams.targetPb == null) state.sbParams.targetPb = own != null ? own : Math.round((m.pb || 1.5) * 20) / 20;
+    const key = `${ent.entity_id}|${state.sbMode}`;
+    // Inputs are built once per entity+mode; dragging only updates outputs so the thumb keeps focus.
+    if (ctrl.dataset.key !== key) {
+      ctrl.dataset.key = key;
+      if (state.sbMode === "pb") {
+        const anchors = [["自身低位", v.pb_hist_low], ["自身中位", v.pb_hist_median], ["自身高位", v.pb_hist_high]].filter(([, x]) => x != null);
+        ctrl.innerHTML = `
+          <div class="slider-grp">
+            <div class="slider-top"><span class="muted">目标 PB 倍数</span><b class="num" id="sbPbLbl"></b></div>
+            <input type="range" id="slPb" min="0.5" max="8" step="0.01" value="${state.sbParams.targetPb}" aria-label="目标 PB">
+            <div class="row small faint" style="margin-top:4px;">
+              ${anchors.length ? "<span>锚点：</span>" + anchors.map(([l, x]) => `<button class="pill" type="button" data-pb="${x}">${l} ${fmt(x, 2)}x</button>`).join("") : `<span>${esc(v.pb_hist_basis || "无可核验的 PB 历史，不给锚点")}</span>`}
+            </div>
+          </div>
+          <div class="slider-grp">
+            <div class="slider-top"><span class="muted">每股净资产情景变动（周期亏损侵蚀）</span><b class="num" id="sbBvpsLbl"></b></div>
+            <input type="range" id="slBvps" min="-20" max="10" step="1" value="${state.sbParams.bvpsAdj}" aria-label="每股净资产变动">
+          </div>`;
+        ctrl.querySelector("#slPb").addEventListener("input", e => { state.sbParams.targetPb = parseFloat(e.target.value); updateSandbox(); });
+        ctrl.querySelector("#slBvps").addEventListener("input", e => { state.sbParams.bvpsAdj = parseFloat(e.target.value); updateSandbox(); });
+        ctrl.querySelectorAll("[data-pb]").forEach(b => b.addEventListener("click", () => {
+          state.sbParams.targetPb = parseFloat(b.dataset.pb); ctrl.querySelector("#slPb").value = state.sbParams.targetPb; updateSandbox();
+        }));
+      } else {
+        const cb = sbCostBase(v);
+        ctrl.innerHTML = cb ? `
+          <div class="slider-grp">
+            <div class="slider-top"><span class="muted">2027 全国生猪均价假设</span><b class="num" id="sbHogLbl"></b></div>
+            <input type="range" id="slHog" min="${sb.hog_price_min_kg}" max="${sb.hog_price_max_kg}" step="${sb.hog_price_step_kg}" value="${state.sbParams.hogPrice}" aria-label="2027 猪价">
+            <div class="row small faint" style="margin-top:4px;">
+              ${anchor ? `<button class="pill" type="button" data-hog="${anchor.kg}">期货均价 ${fmt(anchor.kg, 2)}</button>` : ""}
+              ${anchor?.oi ? `<button class="pill" type="button" data-hog="${anchor.oi}">持仓加权 ${fmt(anchor.oi, 2)}</button>` : ""}
+            </div>
+          </div>
+          <div class="slider-grp">
+            <div class="slider-top"><span class="muted">完全成本（基准 ${fmt(cb.kg, 1)} · ${esc(cb.label)}）</span><b class="num" id="sbCostLbl"></b></div>
+            <input type="range" id="slCost" min="-2" max="2" step="0.1" value="${state.sbParams.costAdj}" aria-label="成本调整">
+          </div>
+          <div class="slider-grp">
+            <div class="slider-top"><span class="muted">给予周期 PE 倍数（仅盈利时适用）</span><b class="num" id="sbPeLbl"></b></div>
+            <input type="range" id="slPe" min="5" max="20" step="1" value="${state.sbParams.pe}" aria-label="PE 倍数">
+          </div>` : `<p class="muted small">${esc(ent.name)} 没有可用的完全成本（未披露、或披露超过 90 天/未标注月份），不做猪价利润测算；可切换到 PB 修复。</p>`;
+        if (cb) {
+          ctrl.querySelector("#slHog").addEventListener("input", e => { state.sbParams.hogPrice = parseFloat(e.target.value); updateSandbox(); });
+          ctrl.querySelector("#slCost").addEventListener("input", e => { state.sbParams.costAdj = parseFloat(e.target.value); updateSandbox(); });
+          ctrl.querySelector("#slPe").addEventListener("input", e => { state.sbParams.pe = parseFloat(e.target.value); updateSandbox(); });
+          ctrl.querySelectorAll("[data-hog]").forEach(b => b.addEventListener("click", () => {
+            state.sbParams.hogPrice = parseFloat(b.dataset.hog); ctrl.querySelector("#slHog").value = state.sbParams.hogPrice; updateSandbox();
+          }));
+        }
+      }
+    }
+    updateSandbox();
+  }
+
+  function updateSandbox() {
+    const ent = state.data.entities.find(e => e.entity_id === state.sbEntity);
+    const v = ent.valuation, m = getEntityLiveMarket(ent);
     const out = document.getElementById("sbOutputs");
     const title = document.getElementById("sbOutTitle");
     const note = document.getElementById("sbNote");
-
+    const scale = document.getElementById("sbScale");
+    const ccy = ent.currency === "HKD" ? "HK$" : "¥";
+    const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
     if (state.sbMode === "pb") {
       const bvpsNow = v.bvps_local;
-      const bvpsEff = Math.max(1, bvpsNow * (1 + state.sbParams.bvpsAdj / 100));
+      const bvpsEff = bvpsNow * (1 + state.sbParams.bvpsAdj / 100);
       const targetPx = bvpsEff * state.sbParams.targetPb;
-      const targetMcap = targetPx * v.total_shares_yi;
+      const fx = m.fx || 1;
       const upside = m.px ? (targetPx / m.px - 1) * 100 : null;
-
-      ctrl.innerHTML = `
-        <div class="slider-grp">
-          <div class="slider-top"><span class="muted">目标 PB 倍数</span><b class="num">${state.sbParams.targetPb.toFixed(2)}x</b></div>
-          <input type="range" id="slPb" min="1.0" max="5.5" step="0.05" value="${state.sbParams.targetPb}">
-          <div class="row small faint" style="margin-top:4px;">
-            <span>锚点：</span>
-            <button class="pill" type="button" data-pb="${v.pb_hist_median}">自身中位 ${v.pb_hist_median}x</button>
-            <button class="pill" type="button" data-pb="2.5">2.5x</button>
-            <button class="pill" type="button" data-pb="2.8">2.8x</button>
-          </div>
-        </div>
-        <div class="slider-grp">
-          <div class="slider-top"><span class="muted">每股净资产情景变动（防周期亏损侵蚀）</span><b class="num">${state.sbParams.bvpsAdj >= 0 ? "+" : ""}${state.sbParams.bvpsAdj}%（¥${bvpsEff.toFixed(2)}）</b></div>
-          <input type="range" id="slBvps" min="-15" max="15" step="1" value="${state.sbParams.bvpsAdj}">
-        </div>
-      `;
-      document.getElementById("slPb").addEventListener("input", e => { state.sbParams.targetPb = parseFloat(e.target.value); renderMiniSandbox(); });
-      document.getElementById("slBvps").addEventListener("input", e => { state.sbParams.bvpsAdj = parseFloat(e.target.value); renderMiniSandbox(); });
-      ctrl.querySelectorAll("[data-pb]").forEach(b => b.addEventListener("click", () => { state.sbParams.targetPb = parseFloat(b.dataset.pb); renderMiniSandbox(); }));
-
-      title.textContent = `${ent.name} · PB 估值修复情景测算`;
+      set("sbPbLbl", `${state.sbParams.targetPb.toFixed(2)}x`);
+      set("sbBvpsLbl", `${state.sbParams.bvpsAdj >= 0 ? "+" : ""}${state.sbParams.bvpsAdj}%（${ccy}${bvpsEff.toFixed(2)}）`);
+      title.textContent = `${ent.name} · PB 修复情景`;
       out.innerHTML = `
-        <div class="out-box"><div class="l">对应目标股价</div><div class="v num">¥${fmt(targetPx, 2)}</div></div>
-        <div class="out-box"><div class="l">相对现价 (¥${fmt(m.px, 2)})</div><div class="v num ${chgCls(upside)}">${fmtSigned(upside, 1)}</div></div>
-        <div class="out-box"><div class="l">对应总市值</div><div class="v num">${fmt(targetMcap, 1)} 亿</div></div>
-      `;
-      note.textContent = `底表：${v.report_period} 归母净资产 ${v.parent_equity_yi} 亿元（每股 ¥${bvpsNow.toFixed(2)}），当前实时 PB ${fmt(m.pb, 2)}x。注：PB 修复仅是静态估值情景，若周期底部亏损侵蚀净资产（可左滑 BVPS 情景观察），对应空间会收敛。`;
-    } else {
-      const costBase = v.cost_target_2027_kg || v.cost_latest_kg || 12.5;
-      const costEff = Math.max(9.0, costBase + state.sbParams.costAdj);
-      const sellPrice = state.sbParams.hogPrice + (v.regional_premium_kg || 0);
-      const profitPerHead = (sellPrice - costEff) * (v.weight_kg || 120);
-      const npYi = (profitPerHead * (v.v_2027_base_wan || v.run_rate_heads_wan) * 1e4 * (v.parent_share || 0.95)) / 1e8;
-      const targetMcap = npYi > 0 ? npYi * state.sbParams.pe : 0;
-      const upside = (m.mcapCny && targetMcap > 0) ? (targetMcap / m.mcapCny - 1) * 100 : null;
-      // Implied 2027 national hog price at current market cap
-      const denom = state.sbParams.pe * (v.parent_share || 0.95) * (v.v_2027_base_wan || v.run_rate_heads_wan) * 1e4 * (v.weight_kg || 120);
-      const impliedHog = (m.mcapCny && denom > 0) ? ((m.mcapCny * 1e8 / denom) + costEff - (v.regional_premium_kg || 0)) : null;
-
-      ctrl.innerHTML = `
-        <div class="slider-grp">
-          <div class="slider-top"><span class="muted">2027 全国均价假设</span><b class="num">${state.sbParams.hogPrice.toFixed(1)} 元/kg</b></div>
-          <input type="range" id="slHog" min="11.0" max="20.0" step="0.2" value="${state.sbParams.hogPrice}">
-        </div>
-        <div class="slider-grp">
-          <div class="slider-top"><span class="muted">完全成本假设（基准 ${costBase.toFixed(1)}）</span><b class="num">${costEff.toFixed(1)} 元/kg</b></div>
-          <input type="range" id="slCost" min="-1.5" max="1.5" step="0.1" value="${state.sbParams.costAdj}">
-        </div>
-        <div class="slider-grp">
-          <div class="slider-top"><span class="muted">给予周期 PE 倍数</span><b class="num">${state.sbParams.pe.toFixed(0)}x</b></div>
-          <input type="range" id="slPe" min="7" max="15" step="1" value="${state.sbParams.pe}">
-        </div>
-      `;
-      document.getElementById("slHog").addEventListener("input", e => { state.sbParams.hogPrice = parseFloat(e.target.value); renderMiniSandbox(); });
-      document.getElementById("slCost").addEventListener("input", e => { state.sbParams.costAdj = parseFloat(e.target.value); renderMiniSandbox(); });
-      document.getElementById("slPe").addEventListener("input", e => { state.sbParams.pe = parseFloat(e.target.value); renderMiniSandbox(); });
-
-      title.textContent = `${ent.name} · 2027 猪价弹性速算`;
-      out.innerHTML = `
-        <div class="out-box"><div class="l">2027 归母净利润</div><div class="v num ${chgCls(npYi)}">${fmt(npYi, 1)} 亿</div></div>
-        <div class="out-box"><div class="l">对应市值 (${state.sbParams.pe}x PE)</div><div class="v num">${npYi > 0 ? fmt(targetMcap, 0) + " 亿" : "亏损"} <span class="small ${chgCls(upside)}">${upside != null ? fmtSigned(upside, 0) : ""}</span></div></div>
-        <div class="out-box"><div class="l">现价隐含 2027 全国猪价</div><div class="v num" style="color:var(--accent);">${fmt(impliedHog, 2)} 元</div></div>
-      `;
-      note.textContent = `参数：2027 基准出栏 ${v.v_2027_base_wan} 万头 · 均重 ${v.weight_kg} kg · 区域溢价 ${v.regional_premium_kg >= 0 ? "+" : ""}${v.regional_premium_kg} 元/kg · 归母系数 ${v.parent_share}。完整情景模型与历史复盘见页脚原版估值沙盘。`;
+        <div class="out-box"><div class="l">对应股价</div><div class="v num">${ccy}${fmt(targetPx, 2)}</div></div>
+        <div class="out-box"><div class="l">相对收盘 ${ccy}${fmt(m.px, 2)}</div><div class="v num ${chgCls(upside)}">${fmtSigned(upside, 1)}</div></div>
+        <div class="out-box"><div class="l">对应总市值</div><div class="v num">${fmt(targetPx * v.total_shares_yi * fx, 1)} 亿RMB</div></div>`;
+      scale.innerHTML = "";
+      note.textContent = `底表：${v.report_period}（${v.audit_status || "未注明审计"}，${v.notice_date} 公告）归母权益 ${v.parent_equity_yi} 亿${v.other_equity_tools_yi ? `，扣除其他权益工具 ${v.other_equity_tools_yi} 亿后` : ""}，每股 ${ccy}${bvpsNow.toFixed(2)}；收盘 PB ${fmt(m.pb, 2)}x。PB 只是静态情景，亏损期净资产被侵蚀时空间同步收敛。`;
+      return;
     }
+    const cb = sbCostBase(v);
+    title.textContent = `${ent.name} · 2027 猪价弹性`;
+    if (!cb) { out.innerHTML = ""; scale.innerHTML = ""; note.textContent = ""; return; }
+    const costEff = cb.kg + state.sbParams.costAdj;
+    const prem = v.regional_premium_kg || 0;
+    const heads = v.v_2027_base_wan || v.run_rate_heads_wan;
+    const w = v.weight_kg || 120, ps = v.parent_share || 1;
+    const hog = state.sbParams.hogPrice;
+    const breakEven = costEff - prem;
+    const npYi = (hog + prem - costEff) * w * heads * 1e4 * ps / 1e8;
+    const profitable = npYi > 0;
+    const targetMcap = profitable ? npYi * state.sbParams.pe : null;
+    const upside = (profitable && m.mcapCny) ? (targetMcap / m.mcapCny - 1) * 100 : null;
+    const denom = state.sbParams.pe * ps * heads * 1e4 * w;
+    const impliedHog = m.mcapCny ? m.mcapCny * 1e8 / denom + breakEven : null;
+    set("sbHogLbl", `${hog.toFixed(1)} 元/kg`);
+    set("sbCostLbl", `${costEff.toFixed(1)} 元/kg`);
+    set("sbPeLbl", `${state.sbParams.pe.toFixed(0)}x`);
+    out.innerHTML = `
+      <div class="out-box"><div class="l">2027 归母净利润</div><div class="v num ${chgCls(npYi)}">${fmt(npYi, 1)} 亿</div></div>
+      <div class="out-box"><div class="l">对应市值（${state.sbParams.pe}x PE）</div><div class="v num">${profitable ? fmt(targetMcap, 0) + " 亿" : '<span class="faint">亏损，不适用 PE</span>'} <span class="small ${chgCls(upside)}">${upside != null ? fmtSigned(upside, 0) : ""}</span></div></div>
+      <div class="out-box"><div class="l">盈亏平衡全国猪价</div><div class="v num">${fmt(breakEven, 2)} 元</div></div>
+      <div class="out-box"><div class="l">收盘市值隐含全国猪价（${state.sbParams.pe}x）</div><div class="v num" style="color:var(--accent);">${fmt(impliedHog, 2)} 元</div></div>`;
+    const sb = state.data.meta.sandbox || { hog_price_min_kg: 8, hog_price_max_kg: 20 };
+    const lo = sb.hog_price_min_kg, hi = sb.hog_price_max_kg, W = 520, x = val => 16 + (Math.max(lo, Math.min(hi, val)) - lo) / (hi - lo) * (W - 32);
+    const anchor = futuresAnchor();
+    const spot = state.data.macro?.spot?.at(-1);
+    scale.innerHTML = `<svg viewBox="0 0 ${W} 66" style="width:100%;height:auto;margin-top:8px;" role="img" aria-label="猪价刻度">
+      <rect x="16" y="20" width="${x(breakEven) - 16}" height="10" fill="var(--heat-cold-soft)"/>
+      <rect x="${x(breakEven)}" y="20" width="${W - 16 - x(breakEven)}" height="10" fill="var(--heat-hot-soft)"/>
+      <line x1="${x(breakEven)}" y1="12" x2="${x(breakEven)}" y2="38" stroke="var(--fg)" stroke-width="2"/>
+      <text x="${x(breakEven)}" y="10" text-anchor="middle" font-size="10.5" fill="var(--fg)">盈亏平衡 ${breakEven.toFixed(2)}</text>
+      ${anchor ? `<line x1="${x(anchor.kg)}" y1="18" x2="${x(anchor.kg)}" y2="32" stroke="var(--accent)" stroke-width="2" stroke-dasharray="2 2"/><text x="${x(anchor.kg)}" y="48" text-anchor="middle" font-size="10" fill="var(--accent)">期货 ${anchor.kg.toFixed(2)}</text>` : ""}
+      ${spot ? `<line x1="${x(spot.price)}" y1="18" x2="${x(spot.price)}" y2="32" stroke="var(--heat-hot)" stroke-width="2"/><text x="${x(spot.price)}" y="${Math.abs(x(spot.price) - x(anchor?.kg ?? -99)) < 70 ? 62 : 48}" text-anchor="middle" font-size="10" fill="var(--heat-hot)">现货 ${spot.price.toFixed(2)}</text>` : ""}
+      <circle cx="${x(hog)}" cy="25" r="5.5" fill="var(--fg)" stroke="var(--bg)" stroke-width="1.5"/>
+      <text x="16" y="48" font-size="10" fill="var(--faint)">${lo}</text><text x="${W - 16}" y="48" text-anchor="end" font-size="10" fill="var(--faint)">${hi}</text>
+    </svg>`;
+    note.textContent = `默认猪价 = ${anchor ? `${anchor.date} 新浪 ${anchor.contracts.join("/")} 收盘简单均价${anchor.live ? "" : "（宏观数据缺失，用配置内快照）"}` : "未取到期货锚"}。参数：2027 出栏 ${heads} 万头 · 均重 ${w} kg · 区域溢价 ${prem >= 0 ? "+" : ""}${prem} 元/kg · 归母系数 ${ps}。亏损情景不给 PE 估值。`;
+  }
+
+  /* ===================== 期货曲线 / 月销 / 热度验证 ===================== */
+  function renderFutures() {
+    const box = document.getElementById("futSvg"), note = document.getElementById("futNote");
+    const curve = state.data.macro?.futures?.curve || [];
+    if (!curve.length) { box.innerHTML = '<p class="faint small">期货曲线本次未发布，不显示推测值。</p>'; note.textContent = ""; return; }
+    const W = 520, H = 210, padL = 40, padR = 14, top = 18, bot = 168;
+    const spot = state.data.macro.spot?.at(-1);
+    const anchor = state.data.macro.futures.anchor_2027;
+    const vals = [...curve.map(c => c.close_kg), spot?.price, anchor?.simple_mean_kg].filter(v => v != null);
+    const lo = Math.floor(Math.min(...vals) - 0.4), hi = Math.ceil(Math.max(...vals) + 0.4);
+    const y = v => bot - (v - lo) / (hi - lo) * (bot - top);
+    const x = i => padL + (i + 0.5) / curve.length * (W - padL - padR);
+    const maxOi = Math.max(...curve.map(c => c.open_interest || 0), 1);
+    let g = "";
+    for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="var(--hair)"/><text x="${padL - 6}" y="${y(v) + 3.5}" text-anchor="end" font-size="10.5" fill="var(--muted)">${v.toFixed(1)}</text>`; }
+    curve.forEach((c, i) => {
+      const bh = (c.open_interest || 0) / maxOi * 26;
+      g += `<rect x="${x(i) - 9}" y="${bot + 20 - bh}" width="18" height="${bh}" fill="var(--c-hs300)" opacity=".35"><title>${c.contract} 持仓 ${fmt(c.open_interest, 0)}</title></rect>`;
+      g += `<text x="${x(i)}" y="${bot + 32}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${c.contract.slice(2)}</text>`;
+    });
+    g += `<path d="${curve.map((c, i) => `${i ? "L" : "M"}${x(i)},${y(c.close_kg)}`).join("")}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+    curve.forEach((c, i) => { g += `<circle cx="${x(i)}" cy="${y(c.close_kg)}" r="3.5" fill="var(--accent)"><title>${c.contract} 收 ${c.close_kg} 结 ${c.settle_kg}</title></circle><text x="${x(i)}" y="${y(c.close_kg) - 7}" text-anchor="middle" font-size="10" fill="var(--fg)">${c.close_kg.toFixed(2)}</text>`; });
+    if (spot) g += `<line x1="${padL}" x2="${W - padR}" y1="${y(spot.price)}" y2="${y(spot.price)}" stroke="var(--heat-hot)" stroke-dasharray="4 3"/><text x="${W - padR}" y="${y(spot.price) - 4}" text-anchor="end" font-size="10" fill="var(--heat-hot)">现货 ${spot.price.toFixed(2)}（${spot.date.slice(5)}）</text>`;
+    if (anchor?.simple_mean_kg) g += `<line x1="${padL}" x2="${W - padR}" y1="${y(anchor.simple_mean_kg)}" y2="${y(anchor.simple_mean_kg)}" stroke="var(--accent)" stroke-dasharray="2 3" opacity=".7"/><text x="${padL + 4}" y="${y(anchor.simple_mean_kg) - 4}" font-size="10" fill="var(--accent)">2027 合约均价 ${anchor.simple_mean_kg.toFixed(2)}</text>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="生猪期货曲线">${g}</svg>`;
+    note.textContent = `${curve[0].date} 收盘；柱 = 持仓量。2027 合约简单均价 ${fmt(anchor?.simple_mean_kg, 2)}、持仓加权 ${fmt(anchor?.price_kg, 3)} 元/kg。期货价格是市场定价，不是预测。`;
+  }
+
+  function renderSales() {
+    const ents = state.data.entities.filter(e => e.entity_type === "stock");
+    const pills = document.getElementById("salesPills");
+    const withData = ents.filter(e => (e.monthly_sales || []).length);
+    if (!state.salesEid || !withData.some(e => e.entity_id === state.salesEid)) state.salesEid = withData[0]?.entity_id || null;
+    pills.innerHTML = ents.map(e => {
+      const has = (e.monthly_sales || []).length;
+      return `<button class="pill ${e.entity_id === state.salesEid ? "on" : ""}" data-eid="${esc(e.entity_id)}" type="button" ${has ? "" : 'disabled title="无月度销售简报（缺失）"'}>${esc(e.name)}${has ? "" : "·缺"}</button>`;
+    }).join("");
+    pills.querySelectorAll(".pill:not([disabled])").forEach(b => b.addEventListener("click", () => { state.salesEid = b.dataset.eid; renderSales(); }));
+    const box = document.getElementById("salesSvg"), note = document.getElementById("salesNote");
+    const e = ents.find(x => x.entity_id === state.salesEid);
+    if (!e) { box.innerHTML = '<p class="faint small">没有月度销售数据</p>'; note.textContent = ""; return; }
+    const rows = e.monthly_sales.slice(-18);
+    const W = 520, H = 210, padL = 44, padR = 40, top = 16, bot = 176;
+    const maxH = Math.max(...rows.map(r => r.heads_wan));
+    const prices = rows.map(r => r.price_kg).filter(v => v != null);
+    const pLo = prices.length ? Math.floor(Math.min(...prices) - 0.5) : 0, pHi = prices.length ? Math.ceil(Math.max(...prices) + 0.5) : 1;
+    const bw = (W - padL - padR) / rows.length;
+    const x = i => padL + (i + 0.5) * bw;
+    const yH = v => bot - v / maxH * (bot - top);
+    const yP = v => bot - (v - pLo) / (pHi - pLo) * (bot - top);
+    let g = `<text x="${padL - 6}" y="${top + 3}" text-anchor="end" font-size="10" fill="var(--muted)">${fmt(maxH, 0)}</text><text x="${padL - 6}" y="${bot}" text-anchor="end" font-size="10" fill="var(--muted)">0</text>`;
+    if (prices.length) g += `<text x="${W - padR + 4}" y="${top + 3}" font-size="10" fill="var(--heat-hot)">${pHi}</text><text x="${W - padR + 4}" y="${bot}" font-size="10" fill="var(--heat-hot)">${pLo}</text>`;
+    rows.forEach((r, i) => {
+      g += `<rect x="${x(i) - bw * 0.36}" y="${yH(r.heads_wan)}" width="${bw * 0.72}" height="${bot - yH(r.heads_wan)}" fill="var(--accent)" opacity=".55"><title>${r.month} ${r.heads_wan} 万头 · ${r.scope} · 公告 ${r.notice_date}</title></rect>`;
+      if (i % 3 === 0 || i === rows.length - 1) g += `<text x="${x(i)}" y="${bot + 14}" text-anchor="middle" font-size="10" fill="var(--muted)">${r.month.slice(2)}</text>`;
+    });
+    let d = "", prev = false;
+    rows.forEach((r, i) => { if (r.price_kg == null) { prev = false; return; } d += `${prev ? "L" : "M"}${x(i)},${yP(r.price_kg)}`; prev = true; });
+    if (d) g += `<path d="${d}" fill="none" stroke="var(--heat-hot)" stroke-width="1.8"/>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(e.name)} 月度销售">${g}</svg>`;
+    const last = rows.at(-1);
+    note.innerHTML = `柱 = 销量（万头），线 = 销售均价（元/kg，未披露月份断开）。最新 ${esc(last.month)}：${last.heads_wan} 万头${last.price_kg != null ? `、${last.price_kg} 元/kg` : ""}，${esc(last.notice_date)} 公告 <a href="${esc(last.source)}" target="_blank" rel="noopener">原文</a>。${e.entity_id === "300498.SZ" ? "温氏为“毛猪+鲜品”生猪合计口径。" : ""}`;
+  }
+
+  function renderValidation() {
+    const since = state.data.meta.first_release_since || "9999";
+    const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    const rows = state.data.entities.map(e => {
+      const n = e.series.dates.length;
+      const key = e.entity_type === "stock" ? "basket" : "hs300";
+      const pks = windowPeaks(e, 0, n - 1, 999);
+      const nd = pks.map(p => p.next_day?.excess?.[key]).filter(v => v != null);
+      const p5 = pks.map(p => p.post_5d?.excess?.[key]).filter(v => v != null);
+      return { e, key, n: pks.length, live: pks.filter(p => p.obs_date >= since).length, nd, p5 };
+    });
+    const pct = v => v == null ? "—" : fmtSigned(v * 100, 2);
+    document.getElementById("valStatsBody").innerHTML = rows.map(r => `<tr>
+      <td><b>${esc(r.e.name)}</b> <span class="small faint">${r.key === "basket" ? "对纯猪篮子" : "对沪深300"}</span></td>
+      <td class="n">${r.n}</td>
+      <td class="n">${r.live}</td>
+      <td class="n ${chgCls(mean(r.nd))}">${pct(mean(r.nd))} <span class="small faint">n=${r.nd.length}</span></td>
+      <td class="n">${r.nd.length ? fmt(r.nd.filter(v => v > 0).length / r.nd.length * 100, 0) + "%" : "—"}</td>
+      <td class="n ${chgCls(mean(r.p5))}">${pct(mean(r.p5))} <span class="small faint">n=${r.p5.length}</span></td>
+    </tr>`).join("");
   }
 
   function downloadCsv() {
-    const headers = ["代码", "名称", "分级", "来源覆盖", "热度日期", "综合热度分", "综合H(sigma)", "小红书指数", "小红书sigma", "抖音指数", "抖音sigma", "东财排名", "东财池容量", "最新价", "日涨跌(%)", "20D对板块超额(%)", "底表PB", "总市值(亿RMB)", "报价时间(北京时间)", "币种", "20D起日", "20D止日", "日线来源"];
-    const rows = state.data.entities.map(e => {
-      const m = getEntityLiveMarket(e), l = e.latest;
-      return [
-        e.entity_id, e.name, e.tier === 1 ? "一级核心" : e.tier === 2 ? "二级关注" : "板块词",
-        e.coverage_badge, l.heat_date || "", l.score ?? "", l.h_sigma ?? "",
-        l.xhs_idx ?? "", l.xhs_z ?? "", l.dy_idx ?? "", l.dy_z ?? "",
-        l.em_rank ?? "", l.em_pool_size ?? "", m.px ?? "", m.pct ?? "",
-        l.rs_20d_sector != null ? (l.rs_20d_sector * 100).toFixed(2) : "",
-        m.pb != null ? m.pb.toFixed(2) : "", m.mcapCny != null ? m.mcapCny.toFixed(2) : "",
-        m.quoteAt, e.currency, l.rs_start ?? "", l.rs_end ?? "", l.price_source,
-      ];
+    const ents = new Map(state.data.entities.map(e => [e.entity_id, e]));
+    const headers = ["代码", "名称", "股票池", "生猪营收占比", "占比期间", "占比口径", "占比缺失原因", "报告期", "公告日", "收盘日", "收盘价", "日涨跌(%)", "20D涨跌(%)", "20D对纯猪篮子(%)", "PB", "总市值(亿RMB)", "东财排名", "东财池", "东财分位", "东财日期", "来源覆盖", "热度日期", "综合热度分", "综合H(sigma)", "首次可得", "币种"];
+    const rows = (state.data.universe || []).map(u => {
+      const e = ents.get(u.entity_id), l = e?.latest || {};
+      const i = e ? e.series.dates.lastIndexOf(l.heat_date) : -1;
+      const p = v => v == null ? "" : (v * 100).toFixed(2);
+      return [u.entity_id, u.name, u.pool, p(u.hog_rev_share), u.hog_rev_period ?? "", u.hog_rev_label ?? "", u.hog_rev_reason ?? "",
+        u.report_period, u.notice_date, u.price_date ?? "", u.close ?? "", u.pct_1d ?? "", p(u.ret_20d), p(u.rs_20d_basket),
+        u.pb ?? "", u.mcap_yi_cny ?? "", u.em_rank ?? "", u.em_pool_size ?? "", u.em_pct ?? "", u.em_date ?? "",
+        e ? `${bitCount(e.full_mask)}/3` : "仅东财", l.heat_date ?? "", l.score ?? "", l.h_sigma ?? "", i >= 0 ? (e.series.first_avail?.[i] ?? "") : "", u.currency];
     });
     const csv = [headers, ...rows].map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `pig-heat-v2-${state.data.meta.sources_status.xhs_pgy.latest_date || "latest"}.csv`;
+    a.download = `hog-heat-v3-${state.data.meta.market_date || "latest"}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function restoreDrill() {
+    const st = state.drillStash;
+    if (!st) return;
+    state.drillStash = null;
+    Object.assign(state, st);
+    document.getElementById("chkSector").checked = state.showSector;
+    document.getElementById("chkBasket").checked = state.showBasket;
+    document.getElementById("chkHs300").checked = state.showHs300;
+    document.querySelectorAll("#winPills .pill").forEach(b => b.classList.toggle("on", Number(b.dataset.days) === state.presetDays));
+    renderAll();
+  }
+
   function selectEntity(eid, scroll) {
+    state.drillStash = null;
     state.selectedIds = [eid];
     renderAll();
     if (scroll) document.getElementById("chartTitle").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function toggleEntity(eid) {
+    state.drillStash = null;
     const idx = state.selectedIds.indexOf(eid);
     if (idx >= 0) {
       if (state.selectedIds.length === 1) return; // keep at least 1 selected
@@ -2660,6 +3532,7 @@
   }
 
   function applyPreset(key) {
+    state.drillStash = null;
     const map = getPresetMap();
     const list = map[key];
     if (!list || !list.length) return;
@@ -2683,8 +3556,12 @@
     renderEntityChips();
     renderDualChart();
     renderTierTable();
+    renderUniverse();
     renderValuationTable();
     renderMiniSandbox();
+    renderFutures();
+    renderSales();
+    renderValidation();
   }
 
   function bindEvents() {
@@ -2698,6 +3575,7 @@
     // Platform heat view switcher (first-class tabs)
     document.querySelectorAll("#heatViewTabs .seg-btn").forEach(btn => {
       btn.addEventListener("click", () => {
+        if (btn.disabled || state.heatView === btn.dataset.hview) return;
         state.heatView = btn.dataset.hview;
         renderDualChart();
       });
@@ -2706,16 +3584,23 @@
     // Market track mode switcher (K-line / Cumulative % / Excess RS)
     document.querySelectorAll("#mktModeTabs .seg-btn").forEach(btn => {
       btn.addEventListener("click", () => {
-        state.mktMode = btn.dataset.mmode;
-        if (state.mktMode === "kline" && state.selectedIds.length >= 2) {
-          const firstStock = state.selectedIds.find(id => {
-            const e = state.data.entities.find(x => x.entity_id === id);
-            return e && e.entity_type === "stock";
-          }) || state.selectedIds[0];
-          state.selectedIds = [firstStock];
+        const mode = btn.dataset.mmode;
+        if (btn.disabled || btn.classList.contains("on")) return; // re-clicking the active mode changes nothing
+        if (mode === "kline" && state.selectedIds.length >= 2) {
+          // Drill into one stock without losing the comparison: the highlighted stock if any.
+          const stocks = state.selectedIds.filter(id => state.data.entities.find(x => x.entity_id === id)?.entity_type === "stock");
+          const target = stocks.includes(state.focusEid) ? state.focusEid : stocks[0];
+          if (!target) return;
+          state.drillStash = { selectedIds: [...state.selectedIds], mktMode: state.mktMode, heatView: state.heatView,
+                               viewStart: state.viewStart, viewEnd: state.viewEnd, presetDays: state.presetDays,
+                               showSector: state.showSector, showBasket: state.showBasket, showHs300: state.showHs300,
+                               lockBase: state.lockBase, baseDate: state.baseDate, cursorIdx: state.cursorIdx, focusEid: state.focusEid };
+          state.selectedIds = [target];
+          state.mktMode = "kline";
           renderAll();
           return;
         }
+        state.mktMode = mode;
         renderDualChart();
       });
     });
@@ -2737,7 +3622,13 @@
 
     document.getElementById("chkMa").addEventListener("change", e => { state.showMa = e.target.checked; renderDualChart(); });
     document.getElementById("chkSector").addEventListener("change", e => { state.showSector = e.target.checked; renderDualChart(); });
+    document.getElementById("chkBasket").addEventListener("change", e => { state.showBasket = e.target.checked; renderDualChart(); });
     document.getElementById("chkHs300").addEventListener("change", e => { state.showHs300 = e.target.checked; renderDualChart(); });
+    document.getElementById("chkLockBase").addEventListener("change", e => {
+      state.lockBase = e.target.checked;
+      state.baseDate = state.lockBase ? state.lastBaseDate : null;
+      renderDualChart();
+    });
     document.getElementById("chkXhsSub").addEventListener("change", e => { state.showXhsSub = e.target.checked; renderDualChart(); });
     document.getElementById("chkDySub").addEventListener("change", e => { state.showDySub = e.target.checked; renderDualChart(); });
     document.getElementById("chkLogHeat").addEventListener("change", e => { state.logScaleHeat = e.target.checked; renderDualChart(); });
@@ -2750,30 +3641,48 @@
       renderTierTable();
     });
 
-    document.querySelectorAll("th.sortable").forEach(th => {
-      th.addEventListener("click", () => {
+    document.querySelectorAll("th.sortable[data-sort]").forEach(th => {
+      th.tabIndex = 0;
+      const go = () => {
         const k = th.dataset.sort;
         if (state.sortKey === k) state.sortDir *= -1;
         else { state.sortKey = k; state.sortDir = k === "emPct" ? 1 : -1; }
         renderTierTable();
-      });
+      };
+      th.addEventListener("click", go);
+      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     });
-
-    document.querySelectorAll("#sbEntityPills .pill").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#sbEntityPills .pill").forEach(b => b.classList.remove("on"));
-        btn.classList.add("on");
-        state.sbEntity = btn.dataset.eid;
-        state.sbParams.costAdj = 0;
-        const ent = state.data.entities.find(x => x.entity_id === state.sbEntity);
-        if (ent && ent.valuation) state.sbParams.targetPb = Math.min(5.0, Math.max(1.2, ent.valuation.pb_hist_median));
-        renderMiniSandbox();
-      });
+    document.querySelectorAll("th.sortable[data-usort]").forEach(th => {
+      th.tabIndex = 0;
+      const go = () => {
+        const k = th.dataset.usort;
+        if (state.uniSort.key === k) state.uniSort.dir *= -1;
+        else state.uniSort = { key: k, dir: k === "em_pct" ? 1 : -1 };
+        renderUniverse();
+      };
+      th.addEventListener("click", go);
+      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     });
+    document.querySelectorAll("th.sortable[data-vsort]").forEach(th => {
+      th.tabIndex = 0;
+      const go = () => {
+        const k = th.dataset.vsort;
+        if (state.valSort.key === k) state.valSort.dir *= -1;
+        else state.valSort = { key: k, dir: -1 };
+        renderValuationTable();
+      };
+      th.addEventListener("click", go);
+      th.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    });
+    document.querySelectorAll("#uniPoolPills .pill").forEach(btn => btn.addEventListener("click", () => {
+      document.querySelectorAll("#uniPoolPills .pill").forEach(b => b.classList.toggle("on", b === btn));
+      state.uniFilter.pool = btn.dataset.pool;
+      renderUniverse();
+    }));
+    document.getElementById("uniShare").addEventListener("input", e => { state.uniFilter.minShare = Number(e.target.value); renderUniverse(); });
+    document.getElementById("uniHideMissing").addEventListener("change", e => { state.uniFilter.hideMissing = e.target.checked; renderUniverse(); });
     document.querySelectorAll("#sbModePills .pill").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#sbModePills .pill").forEach(b => b.classList.remove("on"));
-        btn.classList.add("on");
         state.sbMode = btn.dataset.mode;
         renderMiniSandbox();
       });
@@ -2781,9 +3690,9 @@
     document.getElementById("dlCsvBtn").addEventListener("click", downloadCsv);
   }
 
+  let booted = false;
   async function boot() {
-    initTheme();
-    bindEvents();
+    if (!booted) { initTheme(); bindEvents(); booted = true; }
     try {
       const mRes = await fetch("./data/manifest.json?_=" + Math.floor(Date.now() / 60000), { cache: "no-store" });
       if (!mRes.ok) throw new Error("manifest HTTP " + mRes.status);
@@ -2807,7 +3716,7 @@
         if (!Number.isFinite(rs) || !Number.isFinite(l.rs_20d_sector) || Math.abs(rs - l.rs_20d_sector) > .0002 ||
             s.dates[x] !== l.rs_start || s.dates[y] !== l.rs_end ||
             s.adj_close.filter(v => v != null).some((v,i,a) => !(v > 0) ||
-              (i && Math.abs(v / a[i-1] - 1) >= (e.currency === "HKD" ? .6 : .15))))
+              (i && Math.abs(v / a[i-1] - 1) >= maxMove(e.tx_quote_code) / 100)))
           throw new Error(`${e.name} 日线或超额校验失败`);
       }
       state.data = snapshot;
@@ -2823,11 +3732,17 @@
       renderAll();
       // Immediately fetch live/latest Tencent quotes once, then poll every 10m during trading hours
       refreshRealtimeQuotes(false);
-      setInterval(() => { if (isCnTradingWindow()) refreshRealtimeQuotes(false); }, (state.manifest.realtime_config?.poll_interval_sec || 600) * 1000);
+      if (!state.pollTimer) state.pollTimer = setInterval(() => { if (anyTradingWindow()) refreshRealtimeQuotes(false); },
+        (state.manifest.realtime_config?.poll_interval_sec || 600) * 1000);
+      document.getElementById("errBanner").style.display = "none";
     } catch (err) {
       const b = document.getElementById("errBanner");
       b.style.display = "block";
-      b.textContent = "加载 V2 热点数据失败：" + err.message;
+      b.innerHTML = `数据加载失败：${esc(err.message)}。页面未展示任何旧数据或猜测值。<button class="icon-btn retry-btn" id="retryBtn" type="button">重试</button>`;
+      document.getElementById("retryBtn").addEventListener("click", boot);
+      document.getElementById("sourcePills").innerHTML = '<span class="src-pill"><span class="dot off"></span>数据未加载</span>';
+      document.getElementById("clockBar").innerHTML = '<span class="clock-item off"><span class="dot off"></span>数据时钟不可用</span>';
+      for (const id of ["pulseGrid", "dualHero"]) document.getElementById(id).innerHTML = "";
     }
   }
 
