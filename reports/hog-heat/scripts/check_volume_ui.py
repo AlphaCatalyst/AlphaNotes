@@ -78,11 +78,14 @@ def check(browser, payload, mobile):
             page.touchscreen.tap(x, y)
         else:
             page.mouse.move(x, y)
-        tip = page.locator("#dualTooltip")
+        # Phones read the values below the chart; the floating tooltip would cover the candles.
+        tip = page.locator("#chartReadout" if mobile else "#dualTooltip")
         tip.wait_for()
         weekday = "一二三四五六日"[date.fromisoformat(day).weekday()]
+        page.wait_for_function("s => document.querySelector(s).innerText.includes('股')", arg="#chartReadout" if mobile else "#dualTooltip")
         assert f"{day}（周{weekday}）" in tip.inner_text() and f"{vol:,} 股" in tip.inner_text(), tip.inner_text()
         assert tip.bounding_box()["x"] + tip.bounding_box()["width"] <= width
+        assert not mobile or not page.locator("#dualTooltip").is_visible()
         assert abs(page.locator("#dualCross").bounding_box()["x"] - x) < 1
         return x, y
 
@@ -103,7 +106,19 @@ def check(browser, payload, mobile):
         for event, points in [("touchStart", [160, 220]), ("touchMove", [110, 270]), ("touchEnd", [])]:
             session.send("Input.dispatchTouchEvent", {"type": event, "touchPoints": [{"x": px, "y": y} for px in points]})
     else:
+        page.keyboard.down("Control")
+        for _ in range(4):
+            page.mouse.wheel(0, -120)
+            page.wait_for_timeout(60)
+        wait_change(previous)
+        for _ in range(4):
+            page.mouse.wheel(0, 120)
+            page.wait_for_timeout(60)
+        page.keyboard.up("Control")
+        page.wait_for_function("t => document.querySelector('#rangeBadge').textContent === t", arg=previous)
+        page.keyboard.down("Control")
         page.mouse.wheel(0, -120)
+        page.keyboard.up("Control")
         wait_change(previous)
         previous = badge.text_content()
         handle = page.locator("#navHandleL").bounding_box()

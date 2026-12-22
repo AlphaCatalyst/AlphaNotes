@@ -1,0 +1,37 @@
+{
+  "_doc": "能繁母猪校准输入。官方季末锚点（农业农村部全国能繁母猪存栏，万头）与上海钢联综合养殖场样本（月度同口径样本，仅取月环比参与推算）。新数据公布后只需在此追加条目；published_at / first_public 一律取保守的最早公开日。",
+  "official_anchors": {
+    "scope": "农业农村部全国能繁母猪季末存栏（绝对量，万头）",
+    "source": "农业农村部",
+    "source_url": "https://www.moa.gov.cn/",
+    "repo_ref": "reports/hog-cycle-asf-2027/data/processed/moa_sows_monthly.csv",
+    "points": [
+      {"month": "2025-03", "value_wan": 4039, "published_at": null},
+      {"month": "2025-06", "value_wan": 4043, "published_at": null},
+      {"month": "2025-09", "value_wan": 4035, "published_at": null},
+      {"month": "2025-12", "value_wan": 3961, "published_at": "2026-01-28"},
+      {"month": "2026-03", "value_wan": 3904, "published_at": "2026-04-24"},
+      {"month": "2026-06", "value_wan": 3780, "published_at": "2026-07-23"},
+      {"month": "2026-09", "value_wan": 3602, "published_at": "2026-10-29"}
+    ]
+  },
+  "mysteel_sample": {
+    "scope": "上海钢联（Mysteel）综合养殖场样本能繁母猪存栏，月度同口径样本；样本头数不等于全国头数，只用月环比（样本本月/上月）推算",
+    "source": "上海钢联综合养殖场样本",
+    "source_url": "https://www.mysteel.com/",
+    "months": [
+      {"month": "2025-12", "sample_wan": null, "mom_pct": -0.22, "first_public": "2026-02-09", "cited_by": "财通证券周报"},
+      {"month": "2026-01", "sample_wan": 518.82, "mom_pct": 0.01, "first_public": "2026-02-09", "cited_by": "申港证券"},
+      {"month": "2026-02", "sample_wan": 518.73, "mom_pct": -0.02, "first_public": "2026-03-20", "cited_by": "东兴证券"},
+      {"month": "2026-03", "sample_wan": 516.93, "sample_derived": true, "mom_pct": -0.34, "first_public": "2026-05-22", "cited_by": "东兴证券"},
+      {"month": "2026-04", "sample_wan": 512.33, "mom_pct": -0.89, "first_public": "2026-05-22", "cited_by": "东兴证券"},
+      {"month": "2026-05", "sample_wan": 505.55, "mom_pct": -1.32, "first_public": "2026-06-06", "cited_by": "华安证券"},
+      {"month": "2026-06", "sample_wan": 500.60, "sample_derived": true, "mom_pct": -0.98, "first_public": "2026-08-12", "cited_by": "江海证券（财闻网）"},
+      {"month": "2026-07", "sample_wan": 497.50, "mom_pct": -0.62, "first_public": "2026-08-12", "cited_by": "江海证券（财闻网）"},
+      {"month": "2026-08", "sample_wan": 482.87, "mom_pct": -2.94, "first_public": "2026-09-05", "cited_by": "华安证券"},
+      {"month": "2026-09", "sample_wan": 478.72, "sample_derived": true, "mom_pct": -0.86, "first_public": "2026-11-14", "cited_by": "华安证券"},
+      {"month": "2026-10", "sample_wan": 471.21, "mom_pct": -1.57, "first_public": "2026-11-14", "cited_by": "华安证券"},
+      {"month": "2026-11", "sample_wan": 463.90, "mom_pct": -1.55, "first_public": "2026-12-03", "cited_by": "Mysteel"}
+    ]
+  }
+}
