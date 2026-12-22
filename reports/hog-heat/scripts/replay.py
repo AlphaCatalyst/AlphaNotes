@@ -87,8 +87,38 @@ def snapshot_bars(series: dict[str, list[Any]], *, index: bool = False) -> list[
     return bars
 
 
+def clip_snapshot(snap: dict[str, Any], until: str) -> dict[str, Any]:
+    """Cut every date-aligned array of a published payload at `until` (inclusive).
+
+    A-share `intraday_last` after the cut would claim a close the daily bars no longer have; the HK one stays
+    because it is the payload's only HKD/CNY observation."""
+    def cut(node: dict[str, Any], n_all: int, n_keep: int) -> dict[str, Any]:
+        return {k: (val[:n_keep] if isinstance(val, list) and len(val) == n_all
+                    else cut(val, n_all, n_keep) if isinstance(val, dict) else val) for k, val in node.items()}
+
+    out = dict(snap)
+    dates = snap["benchmarks"]["dates"]
+    out["benchmarks"] = cut(snap["benchmarks"], len(dates), sum(d <= until for d in dates))
+    ents = []
+    for e in snap["entities"]:
+        sd = e["series"]["dates"]
+        e = {**e, "series": cut(e["series"], len(sd), sum(d <= until for d in sd))}
+        if e.get("currency") != "HKD" and (e.get("intraday_last") or {}).get("trade_date", "") > until:
+            e["intraday_last"] = None
+        ents.append(e)
+    out["entities"] = ents
+    return out
+
+
+def fixture_end(fixture: dict[str, Any]) -> str:
+    """Last day every fixture stock has a daily bar for."""
+    return min(max(b["trade_date"] for b in item["bars"]) for item in fixture["stocks"].values())
+
+
 def seed_from_snapshot(conn: sqlite3.Connection, cfg: dict[str, Any], snap: dict[str, Any],
                        fixture: dict[str, Any] | None = None, *, until: str | None = None) -> None:
+    if until and until < snap["benchmarks"]["dates"][-1]:
+        snap = clip_snapshot(snap, until)
     v.sync_dim_entities(conn, cfg)
     run_id = "replay-" + snap["meta"]["updated_at"][:10]
     v.start_sync_log(conn, run_id, "replay", "snapshot")
@@ -133,8 +163,12 @@ def seed_from_snapshot(conn: sqlite3.Connection, cfg: dict[str, Any], snap: dict
                                captured_at) VALUES (?, ?, ?, ?, ?, ?, ?)""",
                         [(ent["symbol"], intra["trade_date"], t, p, c, fx if hk else 1.0, v.iso_now())
                          for t, p, c in zip(intra["slots"], intra["prices"], intra["pct_chg"])])
+        # The fixture only fills stocks the snapshot lacks; a V3 snapshot already carries Wens' EM history.
+        in_snapshot = {e["entity_id"] for e in snap["entities"]}
         for code, item in (fixture or {}).get("stocks", {}).items():
             ent = by_symbol[code[:2] + "." + code[2:]]
+            if ent["entity_id"] in in_snapshot:
+                continue
             bars = [b for b in item["bars"] if b["trade_date"] <= until]
             _insert_bars(conn, ent["symbol"], bars, "sina_raw+sina_qfq", 1.0)
             ranks = [r for r in item.get("em_rank", []) if r["obs_date"] <= until]
@@ -184,9 +218,11 @@ def replay_export(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = Non
                   macro: dict[str, Any] | None = None) -> dict[str, Any]:
     """Seed, recompute and export into `tmp`; returns the validated payload."""
     snap = json.loads((snapshot or v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
+    fixture = json.loads(FREE_FIXTURE.read_bytes())
     conn = v.open_db(tmp / "db" / "pig_heat.sqlite3")
     try:
-        seed_from_snapshot(conn, cfg, snap, json.loads(FREE_FIXTURE.read_bytes()))
+        # Offline there is nothing to fill days after the fixture capture, so a newer published payload is cut there.
+        seed_from_snapshot(conn, cfg, snap, fixture, until=fixture_end(fixture))
         v.recompute_all_composites(conn, cfg)
         v.export_static_v2(conn, cfg, tmp / "export",
                            macro_builder=lambda *_: macro if macro is not None else load_macro_fixture())

@@ -148,6 +148,7 @@ def test_6_daily_volume_units_and_gaps() -> None:
     assert v2.tx_volume_shares("sz001201", "182180.000") == 18_218_000
     assert v2.tx_volume_shares("sh605296", "19268") == 1_926_800
     assert v2.tx_volume_shares("hk02419", "250300.000") == 250_300
+    assert v2.tx_volume_shares("bj920970", "23470") == 2_347_000
     assert v2.tx_volume_shares("unknown", 123) is None
     assert v2.tx_volume_shares("sz001201", "1.001") is None
     assert v2.tx_volume_shares("sz001201", "1.23") == 123
