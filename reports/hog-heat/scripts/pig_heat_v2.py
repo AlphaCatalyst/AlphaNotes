@@ -829,7 +829,7 @@ def fetch_em_rank(sess: requests.Session, ent: dict[str, Any]) -> tuple[dict[str
 
 
 def volume_shares(value: Any, multiplier: int = 1) -> int | None:
-    """BaoStock and Tencent HK report shares; Tencent A-share volume is in 100-share lots."""
+    """BaoStock and Tencent HK report shares; Tencent SH/SZ/BJ volume is in 100-share lots."""
     if value is pd.NA or isinstance(value, bool):
         return None
     v = _to_float(value)
@@ -844,7 +844,7 @@ def volume_shares(value: Any, multiplier: int = 1) -> int | None:
 def tx_volume_shares(code: str, value: Any) -> int | None:
     if code.startswith("hk"):
         return volume_shares(value)
-    if code.startswith(("sz", "sh")):
+    if code.startswith(("sz", "sh", "bj")):
         return volume_shares(value, 100)
     return None
 

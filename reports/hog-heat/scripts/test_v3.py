@@ -241,8 +241,9 @@ def test_macro_failure_drops_only_macro(tmp_path, cfg):
         raise RuntimeError("nxin down")
 
     snap = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
+    fixture = json.loads(replay.FREE_FIXTURE.read_bytes())
     conn = v.open_db(tmp_path / "db" / "pig_heat.sqlite3")
-    replay.seed_from_snapshot(conn, cfg, snap, json.loads(replay.FREE_FIXTURE.read_bytes()))
+    replay.seed_from_snapshot(conn, cfg, snap, fixture, until=replay.fixture_end(fixture))
     v.recompute_all_composites(conn, cfg)
     v.export_static_v2(conn, cfg, tmp_path / "export", macro_builder=broken)
     conn.close()
@@ -381,7 +382,11 @@ def test_free_rebuild_never_calls_paid_endpoints(cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(v, "sync_heat_all", fake_sync)
     monkeypatch.setattr(v, "paid_post", v.paid_post)
     monkeypatch.setattr(v, "get_tikhub_balance", v.get_tikhub_balance)
-    out = replay.free_rebuild(tmp_path, cfg, macro_builder=lambda *_: replay.load_macro_fixture())
+    # The fake sync fetches nothing, so the published payload is pinned to the fixture's last day.
+    snap = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
+    pinned = tmp_path / "snapshot.json"
+    pinned.write_text(json.dumps(replay.clip_snapshot(snap, replay.fixture_end(json.loads(replay.FREE_FIXTURE.read_bytes())))))
+    out = replay.free_rebuild(tmp_path / "rebuild", cfg, snapshot=pinned, macro_builder=lambda *_: replay.load_macro_fixture())
     assert calls == ["paid endpoint called during free rebuild"]
     assert "TIKHUB_API_KEY" not in __import__("os").environ
     assert len(out["payload"]["universe"]) == 33
@@ -391,3 +396,60 @@ def test_free_rebuild_refuses_published_dir(monkeypatch):
     monkeypatch.setattr("sys.argv", ["replay.py", "free-rebuild", "--out", str(v.DEFAULT_EXPORT_DIR)])
     with pytest.raises(ValueError, match="published data directory"):
         replay.main()
+
+
+def test_bj_tencent_volume_is_lots_and_passes_unit_check():
+    # 2026-12-21 920970.BJ: Tencent 23,470 lots vs Sina 2,346,979 shares.
+    assert v.tx_volume_shares("bj920970", "23470") == 2_347_000
+    parts = ["51", "某北交所股", "920970", "23.50", "23.10", "23.20", "23470"] + [""] * 23
+    parts += ["20261221150000", "0.40", "1.73"] + [""] * 14
+    resp = Mock(content=("v_bj920970=\"" + "~".join(parts) + "\";").encode("gbk"))
+    resp.raise_for_status = lambda: None
+    q = v.fetch_tx_realtime(Mock(get=lambda *a, **k: resp), ["bj920970"])["bj920970"]
+    assert q["volume_shares"] == 2_347_000 and q["price"] == 23.50
+    days = pd.bdate_range(end="2026-12-21", periods=251).strftime("%Y-%m-%d")
+    bars = [dict(trade_date=d, open=23.5, close=23.5, low=23.5, high=23.5, adj_close=23.5,
+                 volume_shares=2_346_979, pct_chg=0) for d in days]
+    quotes = {c: {**q, "price": 23.5, "prev_close": 23.5, "pct_chg": 0, "time_str": "20261221150012"} for c in ("sh000300", "bj920970")}
+    now = dt.datetime(2026, 12, 21, 16, 30, tzinfo=v.CST)
+    quality.verify_batch({"sh000300": bars, "bj920970": bars}, quotes, now, require_close=True)
+    quotes["bj920970"]["volume_shares"] = None  # the pre-fix converter result
+    with pytest.raises(ValueError, match="missing volume"):
+        quality.verify_batch({"sh000300": bars, "bj920970": bars}, quotes, now, require_close=True)
+
+
+def test_free_rebuild_accepts_v3_snapshot_with_fixture_stocks(replayed, cfg, tmp_path, monkeypatch):
+    # The published V3 payload already contains Wens; seeding its fixture EM rows again would hit the unique key.
+    _, data = replayed
+    snap_path = tmp_path / "heat-v2.json"
+    snap_path.write_text(json.dumps(data, ensure_ascii=False))
+
+    def fake_sync(conn, data_dir, cfg_, api_key, *_a, **kw):
+        v.recompute_all_composites(conn, cfg_)
+        return {"paid_requests": 0, "errors": [], "ext_warnings": []}
+
+    monkeypatch.setattr(v, "sync_heat_all", fake_sync)
+    monkeypatch.setattr(v, "paid_post", v.paid_post)
+    monkeypatch.setattr(v, "get_tikhub_balance", v.get_tikhub_balance)
+    out = replay.free_rebuild(tmp_path / "rebuild", cfg, snapshot=snap_path,
+                              macro_builder=lambda *_: replay.load_macro_fixture())
+    wens_before = next(e for e in data["entities"] if e["entity_id"] == "300498.SZ")
+    wens_after = next(e for e in out["payload"]["entities"] if e["entity_id"] == "300498.SZ")
+    assert wens_after["series"]["em_rank"][-60:] == wens_before["series"]["em_rank"][-60:]
+    assert len(out["payload"]["universe"]) == 33
+    assert {u["entity_id"] for u in out["payload"]["universe"]} >= {"920970.BJ", "000048.SZ"}
+
+
+def test_clip_snapshot_cuts_every_aligned_array():
+    snap = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
+    cut = replay.clip_snapshot(snap, "2026-12-18")
+    assert cut["benchmarks"]["dates"][-1] <= "2026-12-18"
+    n = len(cut["benchmarks"]["dates"])
+    assert all(len(x) == n for x in cut["benchmarks"]["hs300"].values() if isinstance(x, list))
+    for e in cut["entities"]:
+        m = len(e["series"]["dates"])
+        assert e["series"]["dates"][-1] <= "2026-12-18"
+        assert all(len(x) == m for x in e["series"].values() if isinstance(x, list))
+        if e.get("currency") != "HKD" and e.get("intraday_last"):
+            assert e["intraday_last"]["trade_date"] <= "2026-12-18"
+    assert snap["benchmarks"]["dates"][-1] > "2026-12-18"  # input untouched
