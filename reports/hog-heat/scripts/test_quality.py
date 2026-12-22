@@ -72,7 +72,7 @@ def test_501_no_baostock_overwrite_or_false_success(db, cfg, tmp_path, monkeypat
     assert status == "failed" and "501" in error
 
 
-def test_quote_and_intraday_atomicity(db, cfg, tmp_path, monkeypatch):
+def test_quote_and_intraday_isolation(db, cfg, tmp_path, monkeypatch):
     def ticks(session, codes):
         quotes = {
             code: dict(price=43.21, prev_close=43.33, pct_chg=-0.28, time_str="20261217151500")
@@ -83,9 +83,11 @@ def test_quote_and_intraday_atomicity(db, cfg, tmp_path, monkeypatch):
         return quotes
 
     monkeypatch.setattr(v, "fetch_tx_realtime", ticks)
-    with pytest.raises(ValueError, match="stale"):
-        v.sync_market_intraday(db, tmp_path, cfg, force=True)
-    assert db.execute("SELECT count(*) FROM fact_market_intraday").fetchone()[0] == 0
+    result = v.sync_market_intraday(db, tmp_path, cfg, force=True)
+    assert result["status"] == "partial" and result["written"] == 9
+    assert "stale" in result["rejected"]["sh600975"]
+    assert not db.execute("SELECT 1 FROM fact_market_intraday WHERE symbol='sh.600975'").fetchone()
+    assert db.execute("SELECT count(*) FROM fact_market_intraday").fetchone()[0] == 9
     with pytest.raises(ValueError, match="inconsistent"):
         quality.validate_quote(
             "sz002714", dict(price=43.21, prev_close=43.33, pct_chg=5, time_str="20261217151500"), NOW

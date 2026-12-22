@@ -34,6 +34,14 @@ def check(browser, payload, mobile):
     page.route("**/*", serve)
     page.goto("http://localhost/index.html")
     page.locator("#dailyVolume").wait_for()
+    gaps = page.locator("#heatGaps")
+    missing = {eid for source in payload["meta"]["sources_status"].values()
+               for eid in source.get("missing_entities", [])}
+    assert gaps.is_visible() == bool(missing)
+    if missing:
+        warning = gaps.inner_text()
+        assert payload["meta"]["heat_observation_date"] in warning
+        assert all(e["name"] in warning for e in payload["entities"] if e["entity_id"] in missing)
     for entity in payload["entities"]:
         if entity["tier"] == 1:
             latest = entity["latest"]
