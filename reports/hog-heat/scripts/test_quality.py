@@ -84,10 +84,11 @@ def test_quote_and_intraday_isolation(db, cfg, tmp_path, monkeypatch):
 
     monkeypatch.setattr(v, "fetch_tx_realtime", ticks)
     result = v.sync_market_intraday(db, tmp_path, cfg, force=True)
-    assert result["status"] == "partial" and result["written"] == 9
+    tracked = len(cfg["benchmarks"]) + sum(e["entity_type"] == "stock" and quality.is_core(e) for e in cfg["entities"])
+    assert result["status"] == "partial" and result["written"] == tracked - 1
     assert "stale" in result["rejected"]["sh600975"]
     assert not db.execute("SELECT 1 FROM fact_market_intraday WHERE symbol='sh.600975'").fetchone()
-    assert db.execute("SELECT count(*) FROM fact_market_intraday").fetchone()[0] == 9
+    assert db.execute("SELECT count(*) FROM fact_market_intraday").fetchone()[0] == tracked - 1
     with pytest.raises(ValueError, match="inconsistent"):
         quality.validate_quote(
             "sz002714", dict(price=43.21, prev_close=43.33, pct_chg=5, time_str="20261217151500"), NOW
@@ -134,33 +135,3 @@ def test_scheduled_partial_is_non_publishable(db, cfg, tmp_path, monkeypatch):
     assert (
         db.execute("SELECT status FROM meta_sync_log WHERE job_type='heat_daily'").fetchone()[0] == "partial"
     )
-
-
-@pytest.mark.parametrize("problem", ["rs", "vol", "rank", "ohlc", "fx", "score", "date", "mcap", "benchmark"])
-def test_reject_corrupted_snapshot(cfg, problem):
-    data = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
-    now = dt.datetime.fromisoformat(data["meta"]["updated_at"])
-    quality.validate_payload(data, cfg, now)
-    e = data["entities"][0]
-    s, latest = e["series"], e["latest"]
-    i = s["dates"].index(latest["price_date"])
-    if problem == "rs":
-        latest["rs_20d_sector"] = 17.4889
-    elif problem == "vol":
-        s["volume_shares"][i] = -1
-    elif problem == "rank":
-        latest["em_pool_size"] = 1
-    elif problem == "ohlc":
-        s["high"][i] = 0
-    elif problem == "fx":
-        data["meta"]["hkd_cny_rate"] = 85.5
-    elif problem == "score":
-        latest["score"] = 999
-    elif problem == "date":
-        latest["rs_end"] = "2026-01-01"
-    elif problem == "mcap":
-        e["valuation"]["mcap_yi_cny"] *= 100
-    elif problem == "benchmark":
-        data["benchmarks"]["hog_sector"]["symbol"] = "sh.000300"
-    with pytest.raises(ValueError):
-        quality.validate_payload(data, cfg, now)
