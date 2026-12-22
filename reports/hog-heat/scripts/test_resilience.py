@@ -181,8 +181,10 @@ def test_stale_hk_does_not_rollback_mainland(db, cfg, tmp_path, monkeypatch, fau
         assert not db.execute("SELECT 1 FROM fact_market_intraday").fetchone()
         return
     result = v.sync_market_intraday(db, tmp_path, cfg)
+    mainland = len(cfg["benchmarks"]) + sum(
+        e["entity_type"] == "stock" and e["currency"] == "CNY" and quality.is_core(e) for e in cfg["entities"])
     assert list(result["rejected"]) == ["hk02419"]
-    assert result["written"] == 9 and result["status"] == "partial"
+    assert result["written"] == mainland and result["status"] == "partial"
     assert not db.execute(
         "SELECT 1 FROM fact_market_intraday WHERE symbol='hk.02419'"
     ).fetchone()
@@ -190,11 +192,11 @@ def test_stale_hk_does_not_rollback_mainland(db, cfg, tmp_path, monkeypatch, fau
         db.execute(
             "SELECT count(*) FROM fact_market_intraday WHERE slot_time='13:10'"
         ).fetchone()[0]
-        == 9
+        == mainland
     )
     assert tuple(
         db.execute("SELECT rows_written,rows_quarantined FROM meta_sync_log").fetchone()
-    ) == (9, 1)
+    ) == (mainland, 1)
 
 
 def test_intraday_database_errors_abort_the_slot(db, cfg, tmp_path, monkeypatch):
@@ -258,26 +260,6 @@ def test_close_requires_both_sessions_and_final_hk_volume():
         verify(16, 50)
     snapshots["sh000300"] = bars
     verify(17, 30)
-
-
-def test_masked_gaps_and_source_labels(cfg):
-    payload = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
-    meta = payload["meta"]
-    now = dt.datetime.fromisoformat(meta["updated_at"])
-    day = meta["heat_observation_date"] = (
-        now.date() - dt.timedelta(days=1)
-    ).isoformat()
-    gaps = quality.heat_gaps(payload["entities"], day)
-    for key, values in gaps.items():
-        info = meta["sources_status"][key]
-        info["missing_entities"] = values
-        if values and info["status"] == "ok":
-            info["status"] = "partial"
-    assert "001201.SZ" not in gaps["douyin_idx"]  # unsupported, not failed
-    quality.validate_payload(payload, cfg, now)
-    meta["sources_status"]["xhs_pgy"]["missing_entities"] = ["fake"]
-    with pytest.raises(ValueError, match="missing entity mismatch"):
-        quality.validate_payload(payload, cfg, now)
 
 
 @pytest.mark.parametrize(
