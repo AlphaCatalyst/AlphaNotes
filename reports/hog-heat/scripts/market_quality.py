@@ -350,8 +350,87 @@ def validate_macro(macro, now):
         anchor = fut.get("anchor_2027")
         if anchor and not 4 <= anchor["simple_mean_kg"] <= 40:
             problems.append("futures 2027 anchor")
+        basis_s = fut.get("basis_series")
+        if basis_s is not None:
+            b_days = [p["date"] for p in basis_s]
+            if b_days != sorted(set(b_days)):
+                problems.append("futures basis_series dates")
+            for p in basis_s:
+                if abs((p["spot_kg"] - p["main_kg"]) - p["basis_kg"]) > 0.003:
+                    problems.append(f"futures basis math {p['date']}")
+                    break
+        cal_s = fut.get("calendar_spread")
+        if cal_s is not None:
+            c_days = [p["date"] for p in cal_s]
+            if c_days != sorted(set(c_days)):
+                problems.append("futures calendar_spread dates")
+            for p in cal_s:
+                if abs((p["far_kg"] - p["near_kg"]) - p["spread_kg"]) > 0.003:
+                    problems.append(f"futures calendar_spread math {p['date']}")
+                    break
     except (KeyError, TypeError, ValueError) as exc:
         problems.append(f"macro schema: {exc!r}")
+    return problems
+
+
+def validate_flows(flows, cfg=None):
+    """Return a list of schema/range/unit problems in the free `flows` payload. Empty means clean."""
+    problems = []
+    try:
+        if not isinstance(flows, dict):
+            return ["flows must be a dict"]
+        cr = flows.get("crowding") or {}
+        c_series = cr.get("series") or []
+        c_days = [r["date"] for r in c_series]
+        if c_days != sorted(set(c_days)):
+            problems.append("flows crowding dates unsorted/duplicated")
+        for r in c_series:
+            if not (2000.0 <= r["all_a_yi"] <= 60000.0):
+                problems.append(f"flows all_a_yi out of range {r['date']}: {r['all_a_yi']}")
+                break
+            for k in ("basket_pct", "sector_pct"):
+                v = r.get(k)
+                if v is not None and not (0.0 <= v <= 30.0):
+                    problems.append(f"flows {k} out of range {r['date']}: {v}")
+                    break
+
+        for code, info in (flows.get("core_turnover") or {}).items():
+            s = info.get("series") or []
+            t_days = [r["date"] for r in s]
+            if t_days != sorted(set(t_days)):
+                problems.append(f"flows turnover dates {code}")
+                break
+            for r in s:
+                if r["amount_cny_yi"] < 0 or (r["turnover_pct"] is not None and not (0.0 <= r["turnover_pct"] <= 100.0)):
+                    problems.append(f"flows turnover bounds {code} {r['date']}")
+                    break
+
+        mg = flows.get("margin") or {}
+        for code, info in (mg.get("by_stock") or {}).items():
+            if info.get("status") not in ("ok", "not_eligible", "degraded_cache", "unavailable"):
+                problems.append(f"flows margin invalid status {code}: {info.get('status')}")
+                continue
+            s = info.get("series") or []
+            m_days = [r["date"] for r in s]
+            if m_days != sorted(set(m_days)):
+                problems.append(f"flows margin dates {code}")
+                break
+            if any(r["rzye_yi"] < 0 for r in s):
+                problems.append(f"flows margin negative rzye {code}")
+                break
+
+        sb = flows.get("southbound") or {}
+        if sb.get("status") in ("ok", "degraded_cache"):
+            sb_s = sb.get("series") or []
+            sb_days = [r["date"] for r in sb_s]
+            if sb_days != sorted(set(sb_days)):
+                problems.append("flows southbound dates")
+            for r in sb_s:
+                if not (0.0 < r["hold_ratio_pct"] <= 100.0) or r["hold_shares"] <= 0:
+                    problems.append(f"flows southbound bounds {r['date']}")
+                    break
+    except (KeyError, TypeError, ValueError) as exc:
+        problems.append(f"flows schema: {exc!r}")
     return problems
 
 
@@ -577,6 +656,27 @@ def validate_payload(data, cfg, now):
             check(v["cost_stale"] == stale, f"{code}: cost staleness")
         elif f.get("cost_latest_kg") is not None:
             check(v["cost_stale"] is True, f"{code}: undated cost must be marked stale")
+        if v["cost_stale"] or v.get("cost_latest_kg") is None:
+            check(
+                all(r.get("est_head_profit_yuan") is None for r in e.get("monthly_sales", [])),
+                f"{code}: stale/missing cost leaked into monthly_sales est_head_profit_yuan",
+            )
+    # Universe vs core entity rs_20d_basket parity (including HK stocks like 02419.HK)
+    univ_by_id = {u["entity_id"]: u for u in universe}
+    for e in data["entities"]:
+        if e["entity_type"] != "stock":
+            continue
+        u = univ_by_id.get(e["entity_id"])
+        e_rs = e["latest"].get("rs_20d_basket")
+        u_rs = u.get("rs_20d_basket") if u else None
+        if e_rs is not None:
+            check(
+                u_rs is not None and abs(e_rs - u_rs) < 0.0002,
+                f"{e['entity_id']}: universe rs_20d_basket ({u_rs}) != entity ({e_rs})",
+            )
+    if data.get("flows") is not None:
+        flows_probs = validate_flows(data["flows"], cfg)
+        check(not flows_probs, f"flows validation: {flows_probs}")
     check(not any(len(vals) >= 2 and max(vals) == 0 for vals in dy.values()), "all-zero Douyin")
     check(meta["sources_status"]["douyin_idx"]["latest_date"] == max(dy, default=None), "Douyin watermark")
     if "heat_observation_date" in meta:

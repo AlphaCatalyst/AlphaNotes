@@ -420,7 +420,13 @@ def test_build_macro_schema_and_layouts(tmp_path):
     m = hm.build_macro(D("2026-12-21"), cache_dir=tmp_path, http_get=make_http(), now=now)
     assert {"schema_version", "generated_at", "as_of", "sow", "sow_vintages", "spot", "futures", "meta"} <= set(m)
     assert isinstance(m["sow"], list) and isinstance(m["sow_vintages"], list)
-    assert set(m["futures"]) == {"curve", "main", "anchor_2027"}
+    assert {"curve", "main", "anchor_2027", "basis_series", "basis_latest",
+            "calendar_spread", "spread_pair", "near_series", "far_series"} <= set(m["futures"])
+    assert m["futures"]["basis_series"]
+    bl = m["futures"]["basis_latest"]
+    assert bl["basis_kg"] == pytest.approx(bl["spot_kg"] - bl["main_kg"], abs=1e-3)
+    cs = m["futures"]["calendar_spread"]
+    assert cs and cs[-1]["spread_kg"] == pytest.approx(cs[-1]["far_kg"] - cs[-1]["near_kg"], abs=1e-3)
     assert set(m["spot"][0]) == {"date", "price", "source", "fetched_at"}
     for k in ("contract", "close", "date"):
         assert k in m["futures"]["curve"][0]

@@ -742,6 +742,7 @@ def build_futures(asof: dt.date, cache: Cache, http_get: HttpGet | None = None,
     main_series = [{"date": b["date"], "close": b["close"]} for b in main_bars[-FUT_MAIN_DAYS:]]
 
     anchor = build_anchor_2027(curve)
+    spread_info = build_calendar_spread(curve, bars_by_sym)
     lag = (asof - parse_date(main_last["date"])).days
     if lag > FUT_STALE_DAYS:
         status = "stale"
@@ -769,7 +770,154 @@ def build_futures(asof: dt.date, cache: Cache, http_get: HttpGet | None = None,
         "fetched_at": stamp,
         "warnings": warnings,
     }
-    return {"futures": {"curve": curve, "main": main_series, "anchor_2027": anchor}, "meta": meta}
+    futures_obj: dict[str, Any] = {
+        "curve": curve,
+        "main": main_series,
+        "anchor_2027": anchor,
+    }
+    if spread_info:
+        futures_obj.update(spread_info)
+    return {"futures": futures_obj, "meta": meta}
+
+
+def _month_diff(ym_a: str, ym_b: str) -> int:
+    ya, ma = int(ym_a[:4]), int(ym_a[5:7])
+    yb, mb = int(ym_b[:4]), int(ym_b[5:7])
+    return (yb - ya) * 12 + (mb - ma)
+
+
+def build_calendar_spread(
+    curve: list[dict],
+    bars_by_sym: dict[str, list[dict]],
+) -> dict[str, Any] | None:
+    """Build far-minus-near calendar spread series (e.g. LH2709 - LH2703) strictly on common dates."""
+    if len(curve) < 2:
+        return None
+    max_oi = max((c["open_interest"] for c in curve), default=0)
+    near_oi_floor = max(1000, int(max_oi * 0.15))
+    liquid = [c for c in curve if c["open_interest"] >= near_oi_floor]
+    if len(liquid) < 2:
+        liquid = sorted(curve, key=lambda c: c["delivery_month"])
+
+    # Near = earliest liquid delivery month (avoids near-expiry illiquid front month)
+    near_c = min(liquid, key=lambda c: c["delivery_month"])
+    near_sym = near_c["contract"]
+    near_bars = bars_by_sym.get(near_sym, [])
+    near_map = {b["date"]: round(b["close"] / 1000, 3) for b in near_bars}
+
+    # Far = contract >= 4 months after near (preferring peak-cycle 09 contract when liquid)
+    far_candidates = []
+    for c in curve:
+        if c["contract"] == near_sym:
+            continue
+        gap = _month_diff(near_c["delivery_month"], c["delivery_month"])
+        if gap < 4:
+            continue
+        bars = bars_by_sym.get(c["contract"], [])
+        common = sum(1 for b in bars if b["date"] in near_map)
+        if common < 10:
+            continue
+        far_candidates.append((c, gap, common))
+
+    if not far_candidates:
+        # Fallback: farthest contract with >= 5 common dates
+        for c in reversed(curve):
+            if c["contract"] == near_sym:
+                continue
+            bars = bars_by_sym.get(c["contract"], [])
+            common = sum(1 for b in bars if b["date"] in near_map)
+            if common >= 5:
+                far_candidates.append((c, _month_diff(near_c["delivery_month"], c["delivery_month"]), common))
+                break
+    if not far_candidates:
+        return None
+
+    # Prefer liquid 09 contract (classic autumn peak vs spring trough), else highest OI among >=4m contracts
+    sep_liquid = [
+        x for x in far_candidates
+        if x[0]["delivery_month"].endswith("-09") and x[0]["open_interest"] >= 1000
+    ]
+    if sep_liquid:
+        far_c = sep_liquid[0][0]
+    else:
+        far_c = max(far_candidates, key=lambda x: (x[0]["open_interest"] >= 1000, x[1], x[0]["open_interest"]))[0]
+
+    far_sym = far_c["contract"]
+    far_bars = bars_by_sym.get(far_sym, [])
+    far_map = {b["date"]: round(b["close"] / 1000, 3) for b in far_bars}
+
+    common_dates = sorted(set(near_map) & set(far_map))[-FUT_MAIN_DAYS:]
+    cal_spread = [
+        {
+            "date": d,
+            "near_kg": near_map[d],
+            "far_kg": far_map[d],
+            "spread_kg": round(far_map[d] - near_map[d], 3),
+        }
+        for d in common_dates
+    ]
+    if not cal_spread:
+        return None
+
+    latest = cal_spread[-1]
+    chg_20d = (
+        round(latest["spread_kg"] - cal_spread[-21]["spread_kg"], 3)
+        if len(cal_spread) >= 21
+        else None
+    )
+    return {
+        "near_series": [
+            {"date": b["date"], "close": b["close"], "close_kg": round(b["close"] / 1000, 3)}
+            for b in near_bars[-FUT_MAIN_DAYS:]
+        ],
+        "far_series": [
+            {"date": b["date"], "close": b["close"], "close_kg": round(b["close"] / 1000, 3)}
+            for b in far_bars[-FUT_MAIN_DAYS:]
+        ],
+        "spread_pair": {
+            "near": near_sym,
+            "far": far_sym,
+            "near_delivery_month": near_c["delivery_month"],
+            "far_delivery_month": far_c["delivery_month"],
+            "label": f"{far_sym} − {near_sym}",
+            "latest_date": latest["date"],
+            "latest_near_kg": latest["near_kg"],
+            "latest_far_kg": latest["far_kg"],
+            "latest_spread_kg": latest["spread_kg"],
+            "chg_20d_kg": chg_20d,
+        },
+        "calendar_spread": cal_spread,
+    }
+
+
+def build_basis_series(
+    spot_rows: list[dict],
+    main_rows: list[dict],
+    near_rows: list[dict] | None = None,
+) -> list[dict]:
+    """Exact same-date spot-minus-futures basis time series (元/公斤)."""
+    spot_map = {r["date"]: r["price"] for r in spot_rows if r.get("price") is not None}
+    main_map = {r["date"]: round(r["close"] / 1000, 3) for r in main_rows if r.get("close") is not None}
+    near_map = (
+        {r["date"]: r["close_kg"] for r in near_rows if r.get("close_kg") is not None}
+        if near_rows
+        else {}
+    )
+    common = sorted(set(spot_map) & set(main_map))[-FUT_MAIN_DAYS:]
+    out = []
+    for d in common:
+        sp = round(float(spot_map[d]), 3)
+        mk = main_map[d]
+        nk = near_map.get(d)
+        out.append({
+            "date": d,
+            "spot_kg": sp,
+            "main_kg": mk,
+            "basis_kg": round(sp - mk, 3),
+            "near_kg": nk,
+            "basis_near_kg": round(sp - nk, 3) if nk is not None else None,
+        })
+    return out
 
 
 def build_anchor_2027(curve: list[dict]) -> dict | None:
@@ -813,6 +961,28 @@ def build_macro(asof: dt.date | None = None, *, cache_dir: Path | str | None = N
     sow = build_sow(inp, asof, start_month)
     spot = build_spot(asof, cache, http_get, ts, use_network)
     fut = build_futures(asof, cache, http_get, use_network, ts)
+
+    basis_series = build_basis_series(
+        spot["spot"],
+        fut["futures"]["main"],
+        fut["futures"].get("near_series"),
+    )
+    fut["futures"]["basis_series"] = basis_series
+    if basis_series:
+        bl = basis_series[-1]
+        fut["futures"]["basis_latest"] = {
+            "date": bl["date"],
+            "spot_kg": bl["spot_kg"],
+            "main_kg": bl["main_kg"],
+            "basis_kg": bl["basis_kg"],
+            "near_kg": bl["near_kg"],
+            "basis_near_kg": bl["basis_near_kg"],
+            "chg_20d_kg": (
+                round(bl["basis_kg"] - basis_series[-21]["basis_kg"], 3)
+                if len(basis_series) >= 21
+                else None
+            ),
+        }
 
     basis = None
     main_last = fut["futures"]["main"][-1] if fut["futures"]["main"] else None
