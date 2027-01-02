@@ -121,11 +121,12 @@ def test_p0_1_universe_hk_dekang_rs_20d_basket_matches_entity(tmp_path, cfg):
     assert univ_dk["rs_20d_basket"] is not None
     assert abs(univ_dk["rs_20d_basket"] - ent_dk["latest"]["rs_20d_basket"]) < 1e-5
 
-    # Static staleness metadata is populated
-    assert data["meta"]["research_note_status"]["is_static_manual"] is True
-    assert data["meta"]["research_note_status"]["as_of"] == cfg["research_note"]["as_of"]
-    assert data["meta"]["events_status"]["count"] == len(cfg["events"])
-    assert data["meta"]["events_status"]["is_static_manual"] is True
+    # Auto data summary & auto events replace stale static manual notes/events
+    assert data["meta"]["research_note_status"]["is_static_manual"] is False
+    assert data["meta"]["research_note_status"]["as_of"] == data["meta"]["market_date"]
+    assert data["meta"]["research_note"]["is_auto_summary"] is True
+    assert data["meta"]["events_status"]["is_static_manual"] is False
+    assert data["meta"]["events_status"]["source"] in ("cninfo_auto", "macro_auto")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

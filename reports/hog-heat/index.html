@@ -699,6 +699,32 @@
   .flows-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .opt-in-box { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 1.55; }
   .opt-in-box label { display: flex; align-items: flex-start; gap: 7px; margin-top: 8px; cursor: pointer; color: var(--fg); font-weight: 500; }
+  /* P1-1 / P1-2 / P0-4 / P2-2: Safety margin, macro switcher, 2D scatter & CNINFO announcements */
+  .ann-strip { margin-top: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .ann-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px; color: var(--muted); }
+  .ann-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ann-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 11.5px; color: var(--fg); text-decoration: none; max-width: 100%; transition: border-color .15s; }
+  .ann-chip:hover { border-color: var(--accent); text-decoration: none; }
+  .ann-cat { font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  .ann-cat.sales { background: rgba(59,130,246,.14); color: #3b82f6; }
+  .ann-cat.earnings { background: rgba(245,158,11,.16); color: #d97706; }
+  .ann-cat.financing { background: rgba(139,92,246,.15); color: #8b5cf6; }
+  .ann-cat.capital { background: rgba(16,185,129,.15); color: #10b981; }
+  .ann-cat.research { background: rgba(236,72,153,.15); color: #ec4899; }
+  .ann-cat.macro { background: rgba(239,68,68,.15); color: #ef4444; }
+  .ann-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+  .scatter-card { margin: 14px 0; }
+  .scatter-wrap { position: relative; width: 100%; }
+  #scatterSvg svg { display: block; width: 100%; height: auto; }
+  .scatter-dot { cursor: pointer; transition: r .15s, opacity .15s; }
+  .scatter-dot:hover { opacity: 1 !important; }
+  .scatter-missing { margin-top: 8px; padding: 7px 10px; border: 1px dashed var(--border); border-radius: 7px; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+  .safety-low { color: var(--up); font-weight: 700; }
+  .safety-mid { color: var(--warn); font-weight: 600; }
+  .safety-ok { color: var(--down); font-weight: 700; }
+  .macro-pills { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .uni-hint { width: 100%; font-size: 11.5px; color: var(--muted); background: var(--card); border: 1px dashed var(--border); border-radius: 6px; padding: 5px 9px; }
+  .val-row-hl { outline: 2px solid var(--accent); outline-offset: -2px; }
   @media (max-width: 960px) {
     .grid2, .flows-grid { grid-template-columns: 1fr; }
     .brief-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -849,13 +875,19 @@
     <div class="readout chart-readout" id="chartReadout" aria-live="polite"><span class="faint">点按主图，或用“上一/下一交易日”逐日查看读数</span></div>
     <div class="empty-src-bar" id="emptySrcBar"></div>
     <div class="peaks-strip" id="peaksStrip"></div>
+    <div class="ann-strip" id="annStrip"></div>
     <div class="macro-card" id="macroCard">
       <div class="macro-head">
-        <span><b>宏观副图</b> · 能繁母猪存栏、全国现货 vs 期货近远月、基差与远近月月差，与主图共用日期轴</span>
+        <span><b>宏观副图</b> · <span id="macroSubDesc">能繁母猪存栏、全国现货 vs 期货近远月、基差与远近月月差</span></span>
+        <div class="macro-pills" id="macroModePills" role="group" aria-label="宏观副图视图">
+          <button class="pill on" data-macromode="sync" type="button">同步期现</button>
+          <button class="pill" data-macromode="sow10m" type="button">能繁右移10月对照</button>
+          <button class="pill" data-macromode="feed_ratio" type="button">猪粮比与饲料代理</button>
+        </div>
         <span id="macroStamp"></span>
       </div>
       <div id="macroSvg"></div>
-      <div class="readout" id="macroReadout"><span class="faint">悬停主图或副图查看当日能繁与现货读数</span></div>
+      <div class="readout" id="macroReadout"><span class="faint">悬停主图或副图查看当日能繁、现货、猪粮比与饲料读数</span></div>
     </div>
   </div>
 
@@ -900,8 +932,9 @@
       <label class="small muted uni-share">生猪营收占比 ≥ <b class="num" id="uniShareVal">0%</b>
         <input type="range" id="uniShare" min="0" max="90" step="5" value="0" aria-label="生猪营收占比下限">
       </label>
-      <label class="toggle-lbl"><input type="checkbox" id="uniHideMissing"> 隐藏占比缺失</label>
+      <label class="toggle-lbl" title="默认保留温氏股份（肉猪含毛猪+鲜品未单列活猪，参考 57%）等未拆活猪标的，勾选后仅看已单列活猪占比的股票"><input type="checkbox" id="uniHideMissing"> 隐藏占比缺失（含温氏等未单列活猪标的）</label>
       <span class="small faint" id="uniCount"></span>
+      <div class="uni-hint" id="uniMissingHint" hidden></div>
     </div>
     <div class="table-wrap sticky-first">
       <table id="uniTable">
@@ -924,10 +957,16 @@
     <p class="small faint" style="margin:8px 0 0;">扩展 25 股只接免费日线与东财人气，不计算综合热度、不接盘中；缺失的价格与排名标“—”，不插值、不估算。北交所 920970 东财排名用 SZ920970，日线取新浪。</p>
   </div>
 
-  <!-- ==================== 估值对比与小沙盘 ==================== -->
+  <!-- ==================== 估值对比、底部安全边际、跨股象限图与小沙盘 ==================== -->
   <h2 id="valuationSection">
-    <span>轻量估值对比与修复小沙盘</span>
-    <span class="small muted" style="font-weight:400;">报告期底表 × 最近收盘价；盘中价只作参考，不进入估值</span>
+    <span>估值对比 · 底部生存安全边际与修复小沙盘</span>
+    <div class="row">
+      <div class="row" id="valScopePills" role="group" aria-label="估值对比池">
+        <button class="pill on" data-vscope="core" type="button">核心 8 股</button>
+        <button class="pill" data-vscope="ext14" type="button">含高纯度扩展 6 股（14 股）</button>
+      </div>
+      <span class="small muted" style="font-weight:400;">2026Q3 财报（德康 2026H1 滞后1季）× 最近收盘价</span>
+    </div>
   </h2>
 
   <div class="framed">
@@ -938,17 +977,42 @@
             <th>公司</th>
             <th>报告期 / 公告日</th>
             <th class="n sortable" data-vsort="mcap" aria-sort="none">市值(亿RMB) <span class="sort-ind">↕</span></th>
-            <th class="n sortable" data-vsort="pb" aria-sort="none">PB（自身历史中位） <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="pb" aria-sort="none">PB（历史中位） <span class="sort-ind">↕</span></th>
             <th class="n sortable" data-vsort="debt" aria-sort="none">资产负债率 <span class="sort-ind">↕</span></th>
-            <th class="n" title="悬停单元格查看口径">年化出栏(万头)</th>
+            <th class="n sortable" data-vsort="cashRatio" aria-sort="none" title="货币资金 ÷ 短期有息负债（短借+一年内到期非流动负债+应付短期债券，不含应付账款；A股三季报含受限资金口径）">现金短债比 <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="ocf" aria-sort="none" title="A股为 2026Q3 单季经营现金流净额；德康为 2026H1 半年报口径（已标注滞后）">单季 OCF(亿) <span class="sort-ind">↕</span></th>
+            <th class="n sortable" data-vsort="runway" aria-sort="none" title="条件压力测试（不计新增授信与再融资）：按当期现货价与未过期完全成本测算货币资金覆盖月数；缺可靠成本严留空">现货压测跑道 <span class="sort-ind">↕</span></th>
+            <th class="n" title="悬停单元格查看出栏口径">年化出栏(万头)</th>
             <th class="n sortable" data-vsort="mcapHead" aria-sort="none">头均市值(元) <span class="sort-ind">↕</span></th>
             <th class="n sortable" data-vsort="evHead" aria-sort="none">头均 EV(元) <span class="sort-ind">↕</span></th>
-            <th class="n" title="超过 90 天未更新的成本置灰，不参与沙盘默认值">最新完全成本</th>
+            <th class="n" title="超过 90 天或未标注月份的成本置灰，不参与压测与沙盘默认值">最新完全成本</th>
           </tr>
         </thead>
         <tbody id="valTableBody"></tbody>
       </table>
     </div>
+    <p class="small faint" style="margin:8px 0 0;" id="valSafetyFoot">
+      口径说明：① <b>现金短债比</b> = 货币资金 ÷ 短期有息负债（短期借款 + 一年内到期非流动负债 + 应付短期债券，不含经营性应付账款）；A 股三季报未拆受限资金，统一按含受限资金口径披露，港股德康同步标注非受限口径与 2026H1 滞后 1 季。② <b>现货压测跑道</b>为条件压力测试（不计新增授信、再融资、资本开支与非猪现金流），仅对具备 90 天内有效完全成本与出栏基数的标的测算，缺可靠成本严留空。③ 扩展 6 股（正邦/京基智农/天邦/新希望/天康/唐人神）年化出栏取自同仓月度销售简报 2025-10 至 2026-09 公告 12 个月合计。
+    </p>
+  </div>
+
+  <!-- ==================== P0-4：原生 SVG 跨股二维象限散点图 ==================== -->
+  <div class="card scatter-card" id="scatterCard">
+    <div class="bar" style="justify-content:space-between;margin-bottom:6px;">
+      <div>
+        <h3 style="margin:0;">跨股二维估值象限图 <span class="small muted" style="font-weight:400;" id="scatterSubTitle">气泡面积∝市值 · 点击气泡下钻主图与估值沙盘</span></h3>
+      </div>
+      <div class="row" id="scatterModePills" role="group" aria-label="散点图维度">
+        <button class="pill on" data-scmode="ev_cost" type="button">头均 EV × 完全成本</button>
+        <button class="pill" data-scmode="pb_cash" type="button">PB × 现金短债比</button>
+        <button class="pill" data-scmode="pb_debt" type="button">PB × 资产负债率</button>
+      </div>
+    </div>
+    <div class="scatter-wrap" id="scatterWrap">
+      <div id="scatterSvg"></div>
+      <div class="tooltip" id="scatterTooltip"></div>
+    </div>
+    <div class="scatter-missing" id="scatterMissing"></div>
   </div>
 
   <div class="sandbox-grid">
@@ -1174,6 +1238,11 @@
     crowdMode: "basket",
     flowTab: "margin",
     marginTarget: "agg",
+    macroMode: "sync",      // sync | sow10m | feed_ratio
+    valScope: "core",       // core | ext14
+    scatterMode: "ev_cost", // ev_cost | pb_cash | pb_debt
+    highlightValEid: null,
+    annCat: "all",          // all | sales | earnings | financing | capital | research
   };
   let chartGeo = null;
   let navGeo = null;
@@ -1433,10 +1502,13 @@
       ["HKD/CNY", `${fmt(meta.hkd_cny_rate, 4)} · ${meta.hkd_cny_date}`, "估值折算汇率"],
     ];
     if (evSt) {
+      const isAutoEv = evSt.is_static_manual === false;
       items.push([
-        "手工事件",
-        `${evSt.count} 条 · 至 ${evSt.latest_date || "—"}${evSt.stale ? `（静态·滞后${evSt.age_days}天）` : ""}`,
-        "主图竖线标注为手工整理的静态事件，不代表近期无行业事件发生",
+        isAutoEv ? "公告与事件" : "手工事件",
+        `${evSt.count} 条 · 至 ${evSt.latest_date || "—"}${!isAutoEv && evSt.stale ? `（静态·滞后${evSt.age_days}天）` : ""}`,
+        isAutoEv
+          ? "主图事件气泡来自巨潮官方白名单公告（核心7家A股，港股德康不适用）与农业农村部能繁里程碑"
+          : "主图竖线标注为手工整理的静态事件，不代表近期无行业事件发生",
       ]);
     }
     document.getElementById("clockBar").innerHTML = items.map(([k, v, t]) =>
@@ -1448,10 +1520,15 @@
     if (!note) { box.hidden = true; return; }
     box.hidden = false;
     const rnSt = meta.research_note_status || {};
+    const isAutoSummary = !!note.is_auto_summary || rnSt.is_static_manual === false;
     const rnAge = rnSt.age_days;
-    const rnStale = rnSt.stale || (rnAge != null && rnAge > 7);
-    document.getElementById("noteTitle").textContent = `研究笔记 · ${note.title}`;
-    document.getElementById("noteAsOf").innerHTML = rnStale
+    const rnStale = !isAutoSummary && (rnSt.stale || (rnAge != null && rnAge > 7));
+    document.getElementById("noteTitle").textContent = isAutoSummary
+      ? `客观数据摘要 · ${note.title}`
+      : `研究笔记 · ${note.title}`;
+    document.getElementById("noteAsOf").innerHTML = isAutoSummary
+      ? `<span class="badge b-full">自动数据摘要 · 截至 ${esc(note.as_of)}</span>`
+      : rnStale
       ? `<span class="badge b-warn">静态手记 · 截至 ${esc(note.as_of)}（已滞后 ${rnAge} 天 · 非实时观点）</span>`
       : `静态手记 · 截至 ${esc(note.as_of)}`;
     const staleBanner = rnStale
@@ -1794,11 +1871,15 @@
     }
   }
 
-  /* ===================== #23 宏观副图：能繁母猪 + 现货 + 期货主力 ===================== */
+  /* ===================== #23 / P1-2 宏观副图：三视图（同步期现 / 能繁右移10月对照 / 猪粮比与饲料代理） ===================== */
   let macroGeo = null;
+  let lastMacroArgs = null;
   function renderMacro(allDates, s0, s1, W, padL, padR) {
+    lastMacroArgs = [allDates, s0, s1, W, padL, padR];
     const card = document.getElementById("macroCard");
     const macro = state.data.macro;
+    document.querySelectorAll("#macroModePills .pill").forEach(b => b.classList.toggle("on", b.dataset.macromode === state.macroMode));
+    const subDesc = document.getElementById("macroSubDesc");
     if (!macro) {
       card.querySelector("#macroSvg").innerHTML = "";
       document.getElementById("macroReadout").innerHTML = `<span class="faint">宏观数据本次未发布${state.data.meta.macro_error ? "（" + esc(state.data.meta.macro_error) + "）" : ""}；不显示任何推测值。</span>`;
@@ -1806,6 +1887,19 @@
       macroGeo = null;
       return;
     }
+
+    if (state.macroMode === "sow10m") {
+      if (subDesc) subDesc.textContent = "农业农村部 2021 起长周期能繁存栏（3,900万正常保有量）与能繁右移 10 个月对照";
+      renderMacroSow10m(macro, W, padL, padR);
+      return;
+    }
+    if (state.macroMode === "feed_ratio") {
+      if (subDesc) subDesc.textContent = "发改委官方周报猪粮比价（5:1/6:1阈值）与大商所玉米 C0 / 豆粕 M0 饲料成本代理";
+      renderMacroFeedRatio(macro, W, padL, padR);
+      return;
+    }
+    if (subDesc) subDesc.textContent = "能繁母猪存栏（3,900万基准）、全国现货 vs 期货近远月、基差与远近月月差，与主图共用日期轴";
+
     const dates = allDates.slice(s0, s1), n = dates.length;
     const plotW = W - padL - padR;
     const xOfDate = d => {
@@ -1828,15 +1922,17 @@
     const fut = (macro.futures?.main || []).filter(p => p.date >= dates[0] && p.date <= dates[n - 1]);
     const spPair = macro.futures?.spread_pair;
     let svg = "";
-    // Sow pane: absolute heads only; official quarter-end points replace estimates, earlier months keep their vintage.
     if (sow.length) {
-      const vals = sow.map(p => p.value_wan);
-      const lo = Math.min(...vals) - 40, hi = Math.max(...vals) + 40;
+      const normalBase = macro.meta?.sow_history?.normal_baseline_wan || 3900;
+      const vals = [...sow.map(p => p.value_wan), normalBase];
+      const lo = Math.min(...vals) - 35, hi = Math.max(...vals) + 35;
       const y = v => sowT + sowH - (v - lo) / (hi - lo) * sowH;
       for (let k = 0; k <= 2; k++) {
         const v = lo + (hi - lo) * k / 2, yy = y(v);
         svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/><text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${Math.round(v)}</text>`;
       }
+      const yBase = y(normalBase);
+      svg += `<line x1="${padL}" y1="${yBase.toFixed(1)}" x2="${W - padR}" y2="${yBase.toFixed(1)}" stroke="var(--down)" stroke-width="1.2" stroke-dasharray="5 3" opacity=".8"/><text x="${W - padR - 4}" y="${(yBase - 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--down)">官方正常保有量 3900万</text>`;
       let d = "";
       for (const p of visSow) d += `${d ? "L" : "M"}${p.x.toFixed(1)},${y(p.value_wan).toFixed(1)}`;
       svg += `<path d="${d}" fill="none" stroke="var(--purple)" stroke-width="1.6"/>`;
@@ -1845,7 +1941,7 @@
           ? `<rect x="${(p.x - 4).toFixed(1)}" y="${(y(p.value_wan) - 4).toFixed(1)}" width="8" height="8" fill="var(--purple)"><title>${p.month} 官方 ${p.value_wan} 万头 · 公布 ${p.published_at}</title></rect>`
           : `<circle cx="${p.x.toFixed(1)}" cy="${y(p.value_wan).toFixed(1)}" r="3.6" fill="var(--bg)" stroke="var(--purple)" stroke-width="1.5"><title>${p.month} 推算 ${p.value_wan} 万头 · 锚 ${p.anchor_month} · 公布 ${p.published_at}</title></circle>`;
       }
-      svg += `<text x="${padL + 4}" y="${sowT - 3}" font-size="11" font-weight="600" fill="var(--muted)">能繁母猪存栏（万头）· ■ 农业农村部季末官方 ○ 机构同口径样本环比推算</text>`;
+      svg += `<text x="${padL + 4}" y="${sowT - 3}" font-size="11" font-weight="600" fill="var(--muted)">能繁母猪存栏（万头）· ■ 农业农村部季末官方 ○ 样本推算 · 绿虚=3900万正常保有量</text>`;
       if (!visSow.length) svg += `<text x="${padL + plotW / 2}" y="${sowT + sowH / 2}" text-anchor="middle" font-size="12" fill="var(--faint)">当前窗口内没有月末数据点（${sow[0].month} 起）</text>`;
       macroGeo = { ...(macroGeo || {}), ySow: y };
     }
@@ -1891,7 +1987,7 @@
     const m = macro.meta?.sow || {};
     document.getElementById("macroStamp").innerHTML = `官方最新 ${esc(m.latest_official_month || "—")}（${esc(m.latest_official_published_at || "—")} 公布）· 现货至 ${esc(macro.spot?.at(-1)?.date || "—")} · 期货至 ${esc(macro.futures?.main?.at(-1)?.date || "—")}`;
     macroGeo = {
-      ...(macroGeo || {}), W, padL, plotW, n, dates, sowPts,
+      ...(macroGeo || {}), mode: "sync", W, padL, plotW, n, dates, sowPts,
       spotMap: new Map((macro.spot || []).map(p => [p.date, p])),
       futMap: new Map((macro.futures?.main || []).map(p => [p.date, p])),
       basisMap: new Map((macro.futures?.basis_series || []).map(p => [p.date, p])),
@@ -1907,16 +2003,297 @@
     });
   }
 
+  function renderMacroSow10m(macro, W, padL, padR) {
+    const card = document.getElementById("macroCard");
+    const hist = macro.sow_history || [];
+    const shMeta = macro.meta?.sow_history || {};
+    if (!hist.length) {
+      card.querySelector("#macroSvg").innerHTML = `<p class="small faint" style="padding:12px;">2021 起官方能繁母猪历史序列本次未加载，不显示推测值。</p>`;
+      document.getElementById("macroReadout").innerHTML = `<span class="faint">缺少能繁长周期数据</span>`;
+      macroGeo = { mode: "sow10m" };
+      return;
+    }
+    const normalBase = shMeta.normal_baseline_wan || 3900;
+    const pR = Math.max(padR, 52);
+    const plotW = W - padL - pR;
+
+    // Build continuous monthly axis from first sow_history month to latest shifted_month_10m
+    const toYM = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+    const parseYM = s => s.split("-").map(Number);
+    const [sy, sm] = parseYM(hist[0].month);
+    const lastShifted = hist.at(-1).shifted_month_10m || hist.at(-1).month;
+    const [ey, em] = parseYM(lastShifted);
+    const months = [];
+    for (let y = sy, m = sm; y < ey || (y === ey && m <= em); ) {
+      months.push(toYM(y, m));
+      m++; if (m > 12) { m = 1; y++; }
+    }
+    const mIdx = new Map(months.map((m, i) => [m, i]));
+    const xOfM = m => { const i = mIdx.get(m); return i == null ? null : padL + (i / Math.max(months.length - 1, 1)) * plotW; };
+
+    // Aggregate spot by month + collect 2027 futures curve points mapped to contract delivery month
+    const spotAgg = new Map();
+    for (const p of (macro.spot || [])) {
+      const ym = p.date.slice(0, 7);
+      const cur = spotAgg.get(ym) || { sum: 0, n: 0 };
+      cur.sum += p.price; cur.n += 1;
+      spotAgg.set(ym, cur);
+    }
+    const spotByM = new Map([...spotAgg.entries()].map(([k, v]) => [k, +(v.sum / v.n).toFixed(2)]));
+    const futByM = new Map();
+    for (const c of (macro.futures?.curve || [])) {
+      const m = /^LH(\d{2})(\d{2})$/.exec(c.contract || "");
+      if (m && c.close_kg != null) futByM.set(`20${m[1]}-${m[2]}`, { kg: c.close_kg, contract: c.contract });
+    }
+    const rawByM = new Map(hist.map(r => [r.month, r]));
+    const shiftByM = new Map(hist.filter(r => r.shifted_month_10m && r.yoy_pct != null).map(r => [r.shifted_month_10m, r]));
+
+    const p1T = 18, p1H = 104, p2T = p1T + p1H + 38, p2H = 122, H = p2T + p2H + 26;
+    let svg = "";
+
+    // Pane 1: 2021+ Official Sow Inventory vs 3,900万 normal baseline
+    const vals1 = [...hist.map(r => r.value_wan), normalBase];
+    const lo1 = Math.floor((Math.min(...vals1) - 60) / 100) * 100;
+    const hi1 = Math.ceil((Math.max(...vals1) + 60) / 100) * 100;
+    const y1 = v => p1T + p1H - (v - lo1) / Math.max(hi1 - lo1, 1) * p1H;
+    for (let k = 0; k <= 3; k++) {
+      const v = lo1 + (hi1 - lo1) * k / 3, yy = y1(v);
+      svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/><text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--muted)">${Math.round(v)}</text>`;
+    }
+    const yBase = y1(normalBase);
+    svg += `<line x1="${padL}" y1="${yBase.toFixed(1)}" x2="${W - pR}" y2="${yBase.toFixed(1)}" stroke="var(--down)" stroke-width="1.3" stroke-dasharray="5 3"/><text x="${W - pR - 4}" y="${(yBase - 4).toFixed(1)}" text-anchor="end" font-size="10" font-weight="600" fill="var(--down)">3,900 万头官方正常保有量基准</text>`;
+    let d1 = "";
+    for (const r of hist) {
+      const xx = xOfM(r.month);
+      if (xx != null) d1 += `${d1 ? "L" : "M"}${xx.toFixed(1)},${y1(r.value_wan).toFixed(1)}`;
+    }
+    svg += `<path d="${d1}" fill="none" stroke="var(--purple)" stroke-width="1.8"/>`;
+    for (const r of hist) {
+      const xx = xOfM(r.month);
+      if (xx == null) continue;
+      svg += r.kind === "official"
+        ? `<circle cx="${xx.toFixed(1)}" cy="${y1(r.value_wan).toFixed(1)}" r="2.6" fill="var(--purple)"/>`
+        : `<circle cx="${xx.toFixed(1)}" cy="${y1(r.value_wan).toFixed(1)}" r="3.2" fill="var(--bg)" stroke="var(--purple)" stroke-width="1.4"/>`;
+    }
+    const isNarrowM = W < 640;
+    const latestOfficialLbl = `${esc(shMeta.latest_official_month || "—")}：${fmt(shMeta.latest_official_wan, 0)}万头(${fmtSigned(shMeta.latest_official_yoy_pct, 1)})`;
+    const p1Title = isNarrowM
+      ? `① 2021起全国能繁存栏（万头 · 最新官方 ${esc(shMeta.latest_official_month || "—")}）`
+      : `① 2021 起全国能繁母猪存栏（万头 · 实心=农业农村部官方 · 空心=钢联推算 · 最新官方 ${latestOfficialLbl}）`;
+    svg += `<text x="${padL + 4}" y="${p1T - 4}" font-size="${isNarrowM ? 10 : 11}" font-weight="600" fill="var(--muted)">${p1Title}</text>`;
+
+    // Pane 2: Shifted +10m Sow YoY (Left Axis) vs Spot & 2027 Forward Futures (Right Axis)
+    const yoyVals = hist.map(r => r.yoy_pct).filter(v => v != null);
+    const yLoL = Math.min(-10, Math.floor((Math.min(...yoyVals, 0) - 2) / 2) * 2);
+    const yHiL = Math.max(6, Math.ceil((Math.max(...yoyVals, 0) + 2) / 2) * 2);
+    const yL = v => p2T + p2H - (v - yLoL) / Math.max(yHiL - yLoL, 1) * p2H;
+
+    const pxVals = [...spotByM.values(), ...[...futByM.values()].map(x => x.kg)];
+    const yLoR = pxVals.length ? Math.floor(Math.min(...pxVals) - 1) : 8;
+    const yHiR = pxVals.length ? Math.ceil(Math.max(...pxVals) + 1) : 18;
+    const yR = v => p2T + p2H - (v - yLoR) / Math.max(yHiR - yLoR, 1) * p2H;
+
+    for (let k = 0; k <= 3; k++) {
+      const vl = yLoL + (yHiL - yLoL) * k / 3, vr = yLoR + (yHiR - yLoR) * k / 3, yy = yL(vl);
+      svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/>`;
+      svg += `<text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--purple)">${vl > 0 ? "+" : ""}${vl.toFixed(0)}%</text>`;
+      svg += `<text x="${W - pR + 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="start" font-size="10" fill="var(--heat-hot)">${vr.toFixed(1)}</text>`;
+    }
+    if (yLoL < 0 && yHiL > 0) {
+      const y0 = yL(0);
+      svg += `<line x1="${padL}" y1="${y0.toFixed(1)}" x2="${W - pR}" y2="${y0.toFixed(1)}" stroke="var(--muted)" stroke-dasharray="3 3" opacity=".6"/>`;
+    }
+    // Shade the forward +10m projection region (after latest official sow month)
+    const nowM = (macro.spot?.at(-1)?.date || shMeta.latest_point_month || "2026-12").slice(0, 7);
+    const xNow = xOfM(nowM);
+    if (xNow != null) {
+      svg += `<rect x="${xNow.toFixed(1)}" y="${p2T}" width="${Math.max(0, W - pR - xNow).toFixed(1)}" height="${p2H}" fill="var(--accent)" opacity=".06"/>`;
+      svg += `<line x1="${xNow.toFixed(1)}" y1="${p1T}" x2="${xNow.toFixed(1)}" y2="${p2T + p2H}" stroke="var(--accent)" stroke-dasharray="3 3" opacity=".55"/>`;
+      svg += `<text x="${(W - pR - 4).toFixed(1)}" y="${p2T + 12}" text-anchor="end" font-size="9.5" fill="var(--accent)">远期+10月兑现(2027)</text>`;
+    }
+    // Plot shifted +10m YoY line (left axis)
+    let dShift = "";
+    for (const m of months) {
+      const r = shiftByM.get(m);
+      if (!r) continue;
+      const xx = xOfM(m);
+      dShift += `${dShift ? "L" : "M"}${xx.toFixed(1)},${yL(r.yoy_pct).toFixed(1)}`;
+    }
+    svg += `<path d="${dShift}" fill="none" stroke="var(--purple)" stroke-width="2"/>`;
+    // Plot monthly spot (right axis)
+    let dSpot = "";
+    for (const m of months) {
+      const sp = spotByM.get(m);
+      if (sp == null) continue;
+      const xx = xOfM(m);
+      dSpot += `${dSpot ? "L" : "M"}${xx.toFixed(1)},${yR(sp).toFixed(1)}`;
+    }
+    if (dSpot) svg += `<path d="${dSpot}" fill="none" stroke="var(--heat-hot)" stroke-width="2"/>`;
+    // Plot 2027 forward futures curve diamonds (right axis)
+    let dFut = "";
+    for (const m of months) {
+      const fu = futByM.get(m);
+      if (!fu) continue;
+      const xx = xOfM(m), yy = yR(fu.kg);
+      dFut += `${dFut ? "L" : "M"}${xx.toFixed(1)},${yy.toFixed(1)}`;
+      svg += `<rect x="${(xx - 3.5).toFixed(1)}" y="${(yy - 3.5).toFixed(1)}" width="7" height="7" transform="rotate(45 ${xx.toFixed(1)} ${yy.toFixed(1)})" fill="var(--c-basket)"><title>${fu.contract} (${m}) 远月期货 ${fu.kg.toFixed(2)} 元/kg</title></rect>`;
+    }
+    if (dFut) svg += `<path d="${dFut}" fill="none" stroke="var(--c-basket)" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+
+    const p2Title = isNarrowM
+      ? "② 能繁右移10月 · 左轴(紫)=10个月前能繁同比(%) · 右轴=现货/远月"
+      : "② 能繁右移 10 个月对照 · 左轴(紫) = 10个月前能繁同比(%) · 右轴(橙实=当期现货 / 青菱=2027远月期货，元/kg)";
+    svg += `<text x="${padL + 4}" y="${p2T - 4}" font-size="${isNarrowM ? 10 : 11}" font-weight="600" fill="var(--muted)">${p2Title}</text>`;
+
+    // X-axis ticks: yearly on narrow mobile, half-yearly on desktop (skip colliding edges)
+    for (let i = 0; i < months.length; i++) {
+      const m = months[i];
+      const show = isNarrowM ? m.endsWith("-01") : (m.endsWith("-01") || m.endsWith("-07"));
+      if (show) {
+        const xx = xOfM(m);
+        svg += `<text x="${xx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="${isNarrowM ? 9.5 : 10}" fill="var(--muted)">${isNarrowM ? m.slice(0, 4) : m}</text>`;
+      }
+    }
+    svg += `<line id="macroCross" x1="0" y1="${p1T}" x2="0" y2="${p2T + p2H}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>`;
+    card.querySelector("#macroSvg").innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="macroSvgEl">${svg}</svg>`;
+    document.getElementById("macroStamp").innerHTML = `官方历史 ${esc(shMeta.start_month || "—")} ~ ${esc(shMeta.end_month || "—")}（${hist.length}期）· 正常保有量 3,900 万头`;
+    document.getElementById("macroReadout").innerHTML = `悬停查看各月对照 · 最新官方能繁 <b>${esc(shMeta.latest_official_month || "—")}</b>：<b>${fmt(shMeta.latest_official_wan, 0)}</b> 万头（同比 <b>${fmtSigned(shMeta.latest_official_yoy_pct, 1)}</b>）；最新推算 <b>${esc(shMeta.latest_point_month || "—")}</b>：<b>${fmt(shMeta.latest_point_wan, 1)}</b> 万头 → 对应 <b>${esc(lastShifted)}</b> 供给兑现窗口`;
+
+    macroGeo = { mode: "sow10m", W, padL, plotW, months, rawByM, shiftByM, spotByM, futByM };
+    const el = document.getElementById("macroSvgEl");
+    el.addEventListener("pointermove", e => {
+      const r = el.getBoundingClientRect();
+      const rel = (e.clientX - r.left) / r.width * W;
+      const idx = Math.max(0, Math.min(months.length - 1, Math.round((rel - padL) / plotW * (months.length - 1))));
+      const m = months[idx];
+      const xx = xOfM(m);
+      const cr = document.getElementById("macroCross");
+      if (cr && xx != null) { cr.setAttribute("x1", xx); cr.setAttribute("x2", xx); cr.setAttribute("visibility", "visible"); }
+      const raw = rawByM.get(m), sh = shiftByM.get(m), sp = spotByM.get(m), fu = futByM.get(m);
+      document.getElementById("macroReadout").innerHTML = `<b>${m}</b>`
+        + (raw ? ` · 当月能繁 <b>${fmt(raw.value_wan, 0)}</b> 万头（${raw.kind === "official" ? "官方" : "推算"}，同比 ${fmtSigned(raw.yoy_pct, 1)}）` : "")
+        + (sh ? ` · <b style="color:var(--purple)">10个月前(${sh.month})能繁同比 ${fmtSigned(sh.yoy_pct, 2)}</b>` : "")
+        + (sp != null ? ` · <b style="color:var(--heat-hot)">当月现货均价 ${sp.toFixed(2)} 元/kg</b>` : "")
+        + (fu ? ` · <b style="color:var(--c-basket)">远月 ${fu.contract} ${fu.kg.toFixed(2)} 元/kg</b>` : "");
+    });
+  }
+
+  function renderMacroFeedRatio(macro, W, padL, padR) {
+    const card = document.getElementById("macroCard");
+    const hg = macro.hog_grain || { status: "unavailable", series: [] };
+    const fd = macro.feed || { status: "unavailable", corn: [], meal: [] };
+    const pR = Math.max(padR, 54);
+    const plotW = W - padL - pR;
+    const p1T = 18, p1H = 114, p2T = p1T + p1H + 38, p2H = 116, H = p2T + p2H + 26;
+    let svg = "";
+
+    // Pane 1: NDRC Hog-to-Grain Ratio (Weekly)
+    const hgSeries = hg.series || [];
+    if (hgSeries.length) {
+      const ratios = hgSeries.map(r => r.ratio);
+      const lo1 = Math.min(3.8, Math.floor((Math.min(...ratios) - 0.3) * 2) / 2);
+      const hi1 = Math.max(6.8, Math.ceil((Math.max(...ratios) + 0.3) * 2) / 2);
+      const x1 = i => padL + (i / Math.max(hgSeries.length - 1, 1)) * plotW;
+      const y1 = v => p1T + p1H - (v - lo1) / Math.max(hi1 - lo1, 0.5) * p1H;
+      for (let k = 0; k <= 3; k++) {
+        const v = lo1 + (hi1 - lo1) * k / 3, yy = y1(v);
+        svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/><text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--muted)">${v.toFixed(1)}:1</text>`;
+      }
+      // 5:1 Primary Reserve Warning & 6:1 Breakeven Lines
+      const y5 = y1(5.0), y6 = y1(6.0);
+      svg += `<rect x="${padL}" y="${y5.toFixed(1)}" width="${plotW}" height="${Math.max(0, p1T + p1H - y5).toFixed(1)}" fill="var(--up)" opacity=".06"/>`;
+      svg += `<line x1="${padL}" y1="${y5.toFixed(1)}" x2="${W - pR}" y2="${y5.toFixed(1)}" stroke="var(--up)" stroke-width="1.3" stroke-dasharray="5 3"/><text x="${W - pR - 4}" y="${(y5 - 3).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="600" fill="var(--up)">5:1 一级预警（收储触发线）</text>`;
+      svg += `<line x1="${padL}" y1="${y6.toFixed(1)}" x2="${W - pR}" y2="${y6.toFixed(1)}" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/><text x="${W - pR - 4}" y="${(y6 - 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--warn)">6:1 盈亏平衡线</text>`;
+      const d1 = hgSeries.map((r, i) => `${i ? "L" : "M"}${x1(i).toFixed(1)},${y1(r.ratio).toFixed(1)}`).join("");
+      svg += `<path d="${d1}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+      const lat = hgSeries.at(-1);
+      svg += `<circle cx="${x1(hgSeries.length - 1).toFixed(1)}" cy="${y1(lat.ratio).toFixed(1)}" r="3.8" fill="var(--accent)"/>`;
+      const tickIdxs = [0, Math.floor(hgSeries.length / 2), hgSeries.length - 1];
+      for (const ti of tickIdxs) {
+        svg += `<text x="${x1(ti).toFixed(1)}" y="${p1T + p1H + 13}" text-anchor="${ti === 0 ? "start" : ti === hgSeries.length - 1 ? "end" : "middle"}" font-size="9.5" fill="var(--muted)">${hgSeries[ti].date}</text>`;
+      }
+      svg += `<text x="${padL + 4}" y="${p1T - 4}" font-size="11" font-weight="600" fill="var(--muted)">① 发改委价格监测中心周报猪粮比价（最新 ${esc(lat.date)}：${lat.ratio.toFixed(2)}:1 · 猪价 ${lat.hog_price_kg.toFixed(2)} / 玉米 ${lat.corn_price_kg.toFixed(2)} 元/kg）</text>`;
+    } else {
+      svg += `<rect x="${padL}" y="${p1T}" width="${plotW}" height="${p1H}" rx="6" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3"/>`;
+      svg += `<text x="${padL + plotW / 2}" y="${p1T + p1H / 2 - 4}" text-anchor="middle" font-size="12" fill="var(--muted)">发改委价格监测中心猪粮比价暂不可用（${esc(hg.reason || "接口暂未返回")}）</text>`;
+      svg += `<text x="${padL + plotW / 2}" y="${p1T + p1H / 2 + 14}" text-anchor="middle" font-size="10.5" fill="var(--faint)">严禁跨源用期货玉米与现货猪价混拼替代官方猪粮比</text>`;
+    }
+
+    // Pane 2: DCE Corn C0 (Left Axis) & Soybean Meal M0 (Right Axis)
+    const cornObj = fd.corn || {};
+    const mealObj = fd.meal || {};
+    const corn = (cornObj.series || []).slice(-260);
+    const meal = (mealObj.series || []).slice(-260);
+    const feedDates = [...new Set([...corn.map(r => r.date), ...meal.map(r => r.date)])].sort();
+    const cornMap = new Map(corn.map(r => [r.date, r]));
+    const mealMap = new Map(meal.map(r => [r.date, r]));
+    if (feedDates.length) {
+      const x2 = i => padL + (i / Math.max(feedDates.length - 1, 1)) * plotW;
+      const cVals = corn.map(r => r.close), mVals = meal.map(r => r.close);
+      const loC = cVals.length ? Math.floor((Math.min(...cVals) - 40) / 50) * 50 : 2000;
+      const hiC = cVals.length ? Math.ceil((Math.max(...cVals) + 40) / 50) * 50 : 2600;
+      const loM = mVals.length ? Math.floor((Math.min(...mVals) - 60) / 50) * 50 : 2600;
+      const hiM = mVals.length ? Math.ceil((Math.max(...mVals) + 60) / 50) * 50 : 3600;
+      const yC = v => p2T + p2H - (v - loC) / Math.max(hiC - loC, 1) * p2H;
+      const yM = v => p2T + p2H - (v - loM) / Math.max(hiM - loM, 1) * p2H;
+      for (let k = 0; k <= 3; k++) {
+        const vc = loC + (hiC - loC) * k / 3, vm = loM + (hiM - loM) * k / 3, yy = yC(vc);
+        svg += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/>`;
+        svg += `<text x="${padL - 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--warn)">${Math.round(vc)}</text>`;
+        svg += `<text x="${W - pR + 7}" y="${(yy + 3.5).toFixed(1)}" text-anchor="start" font-size="10" fill="var(--c-basket)">${Math.round(vm)}</text>`;
+      }
+      let dC = "", dM = "";
+      feedDates.forEach((dt, i) => {
+        const c = cornMap.get(dt), m = mealMap.get(dt);
+        if (c) dC += `${dC ? "L" : "M"}${x2(i).toFixed(1)},${yC(c.close).toFixed(1)}`;
+        if (m) dM += `${dM ? "L" : "M"}${x2(i).toFixed(1)},${yM(m.close).toFixed(1)}`;
+      });
+      if (dC) svg += `<path d="${dC}" fill="none" stroke="var(--warn)" stroke-width="1.8"/>`;
+      if (dM) svg += `<path d="${dM}" fill="none" stroke="var(--c-basket)" stroke-width="1.8"/>`;
+      for (const ti of [0, Math.floor(feedDates.length / 2), feedDates.length - 1]) {
+        svg += `<text x="${x2(ti).toFixed(1)}" y="${H - 7}" text-anchor="${ti === 0 ? "start" : ti === feedDates.length - 1 ? "end" : "middle"}" font-size="10" fill="var(--muted)">${feedDates[ti]}</text>`;
+      }
+      svg += `<text x="${padL + 4}" y="${p2T - 4}" font-size="11" font-weight="600" fill="var(--muted)">② 大商所饲料主连（饲料成本趋势代理，元/吨）· 左轴(黄) 玉米 C0 ${cornObj.latest_close != null ? fmt(cornObj.latest_close, 0) : "—"} · 右轴(青) 豆粕 M0 ${mealObj.latest_close != null ? fmt(mealObj.latest_close, 0) : "—"}</text>`;
+    } else {
+      svg += `<rect x="${padL}" y="${p2T}" width="${plotW}" height="${p2H}" rx="6" fill="var(--card)" stroke="var(--border)" stroke-dasharray="4 3"/>`;
+      svg += `<text x="${padL + plotW / 2}" y="${p2T + p2H / 2}" text-anchor="middle" font-size="12" fill="var(--muted)">大商所玉米 C0 / 豆粕 M0 饲料期货日线暂不可用</text>`;
+    }
+    svg += `<line id="macroCross" x1="0" y1="${p1T}" x2="0" y2="${p2T + p2H}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>`;
+    card.querySelector("#macroSvg").innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="macroSvgEl">${svg}</svg>`;
+    const hgLat = hgSeries.at(-1);
+    document.getElementById("macroStamp").innerHTML = (hgLat ? `发改委猪粮比 <b>${hgLat.ratio.toFixed(2)}:1</b> (${esc(hgLat.date)})${hg.latest_url || hgLat.url ? ` <a href="${esc(hg.latest_url || hgLat.url)}" target="_blank" rel="noopener">原文</a>` : ""}` : "发改委猪粮比暂不可用")
+      + ` · 玉米C0 ${cornObj.latest_close != null ? fmt(cornObj.latest_close, 0) : "—"} · 豆粕M0 ${mealObj.latest_close != null ? fmt(mealObj.latest_close, 0) : "—"} 元/吨`;
+    document.getElementById("macroReadout").innerHTML = (hgLat
+      ? `最新官方周报（${esc(hgLat.date)}）：猪粮比 <b>${hgLat.ratio.toFixed(2)}:1</b>（${hgLat.ratio < 5 ? '<span class="up">低于 5:1 一级预警线</span>' : hgLat.ratio < 6 ? '<span class="warn">5:1~6:1 亏损预警区</span>' : '<span class="down">高于 6:1 盈亏平衡线</span>'}），生猪 ${hgLat.hog_price_kg.toFixed(2)} / 玉米 ${hgLat.corn_price_kg.toFixed(2)} 元/kg · `
+      : "") + `玉米 C0（${cornObj.latest_close != null ? `${fmt(cornObj.latest_close, 0)} 元/吨，20D ${fmtSigned(cornObj.chg_20d_pct, 1)}` : "—"}）· 豆粕 M0（${mealObj.latest_close != null ? `${fmt(mealObj.latest_close, 0)} 元/吨，20D ${fmtSigned(mealObj.chg_20d_pct, 1)}` : "—"}）`;
+
+    macroGeo = { mode: "feed_ratio", W, padL, plotW, hgSeries, feedDates, cornMap, mealMap };
+    const el = document.getElementById("macroSvgEl");
+    el.addEventListener("pointermove", e => {
+      const r = el.getBoundingClientRect();
+      const rel = (e.clientX - r.left) / r.width * W;
+      const frac = Math.max(0, Math.min(1, (rel - padL) / plotW));
+      const xx = padL + frac * plotW;
+      const cr = document.getElementById("macroCross");
+      if (cr) { cr.setAttribute("x1", xx); cr.setAttribute("x2", xx); cr.setAttribute("visibility", "visible"); }
+      const hgPt = hgSeries.length ? hgSeries[Math.round(frac * (hgSeries.length - 1))] : null;
+      const fDt = feedDates.length ? feedDates[Math.round(frac * (feedDates.length - 1))] : null;
+      const cPt = fDt ? cornMap.get(fDt) : null, mPt = fDt ? mealMap.get(fDt) : null;
+      document.getElementById("macroReadout").innerHTML =
+        (hgPt ? `发改委周报 <b>${hgPt.date}</b>：猪粮比 <b>${hgPt.ratio.toFixed(2)}:1</b>（猪 ${hgPt.hog_price_kg.toFixed(2)} / 玉 ${hgPt.corn_price_kg.toFixed(2)} 元/kg）` : "猪粮比缺失")
+        + (fDt ? ` · 饲料代理 <b>${fDt}</b>：玉米 C0 <b>${cPt ? fmt(cPt.close, 0) : "—"}</b> / 豆粕 M0 <b>${mPt ? fmt(mPt.close, 0) : "—"}</b> 元/吨` : "");
+    });
+  }
+
   function macroAt(d) {
     const box = document.getElementById("macroReadout");
     const cross = document.getElementById("macroCross");
-    if (!macroGeo || !box) return;
+    if (!macroGeo || macroGeo.mode !== "sync" || !box) return;
     const i = macroGeo.dates.indexOf(d);
     if (cross && i >= 0) {
       const x = macroGeo.padL + (i / Math.max(macroGeo.n - 1, 1)) * macroGeo.plotW;
       cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
     }
-    // Only what was published by that day: the latest point whose release date is on/before d.
     const known = macroGeo.sowPts.filter(p => p.published_at <= d).at(-1);
     const sp = macroGeo.spotMap.get(d), fu = macroGeo.futMap.get(d);
     const bs = macroGeo.basisMap?.get(d), cs = macroGeo.calSpMap?.get(d);
@@ -2702,16 +3079,27 @@
       yBotForCross = (idx, py) => nearestY(activeLines.map(l => l.arr[idx] != null ? yBot(l.arr[idx]) : null), py ?? 0);
     }
 
-    // Event vertical markers
+    // Event vertical markers (CNINFO whitelisted announcements scoped to selected stocks + macro milestones)
+    const EV_COLORS = { sales: "#3b82f6", earnings: "#f59e0b", financing: "#8b5cf6", capital: "#10b981", research: "#ec4899", macro: "#ef4444" };
+    const selSet = new Set(selEnts.map(e => e.entity_id));
+    const scopedEvents = (state.data.events || []).filter(ev => {
+      if (!ev.entity_id) return true;
+      return selSet.has(ev.entity_id);
+    });
     const evMap = new Map();
+    for (const ev of scopedEvents) {
+      if (dates.indexOf(ev.date) < 0) continue;
+      if (!evMap.has(ev.date)) evMap.set(ev.date, []);
+      evMap.get(ev.date).push(ev);
+    }
     let evMarks = "";
-    for (const ev of (state.data.events || [])) {
-      const idx = dates.indexOf(ev.date);
-      if (idx < 0) continue;
-      evMap.set(ev.date, ev);
+    for (const [dt, list] of evMap.entries()) {
+      const idx = dates.indexOf(dt);
       const x = xOf(idx);
-      evMarks += `<line x1="${x.toFixed(1)}" y1="${botT + 16}" x2="${x.toFixed(1)}" y2="${botT + botH}" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.8"/>`;
-      evMarks += `<circle cx="${x.toFixed(1)}" cy="${botT + botH - 5}" r="3.5" fill="var(--warn)"/>`;
+      const primary = list[0];
+      const col = EV_COLORS[primary.type || primary.category] || "var(--warn)";
+      evMarks += `<line x1="${x.toFixed(1)}" y1="${botT + 16}" x2="${x.toFixed(1)}" y2="${botT + botH}" stroke="${col}" stroke-width="1.2" stroke-dasharray="3 3" opacity="0.72"/>`;
+      evMarks += `<circle cx="${x.toFixed(1)}" cy="${botT + botH - 6}" r="${list.length > 1 ? 4.5 : 3.6}" fill="${col}" stroke="var(--bg)" stroke-width="1"><title>${esc(list.map(e => `[${e.category_label || "事件"}] ${e.title}`).join(" | "))}</title></circle>`;
     }
 
     // X ticks
@@ -2785,7 +3173,10 @@
         else dotB.setAttribute("visibility", "hidden");
 
         const d = dates[idx];
-        const ev = evMap.get(d);
+        const evList = evMap.get(d) || [];
+        const evHtml = evList.length
+          ? evList.map(ev => `<div class="tt-note">📌 <b>[${esc(ev.category_label || "事件")}]</b> ${esc(ev.title)}${ev.url ? ` <a href="${esc(ev.url)}" target="_blank" rel="noopener" style="color:#93c5fd;">原文↗</a>` : ""}</div>`).join("")
+          : "";
 
         if (isMulti) {
           const heatColHdr = state.heatView === "xhs" ? "小红书搜索分" : state.heatView === "douyin" ? "抖音热度" : state.heatView === "em" ? "东财名次 / 池 · 分位" : "综合热度";
@@ -2826,7 +3217,7 @@
               <tbody>${rowsHtml}</tbody>
             </table>
             ${benchExtra}
-            ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)}</div>` : ""}
+            ${evHtml}
             ${dyNote ? `<div class="tt-note">🔥 抖音峰值：${esc(dyNote)}</div>` : ""}
           `;
         } else {
@@ -2888,7 +3279,7 @@
             ${heatHtml}
             <div style="margin:4px 0;border-top:1px solid rgba(255,255,255,0.12);"></div>
             ${mktHtml}
-            ${ev ? `<div class="tt-note">📌 事件：${esc(ev.title)} — ${esc(ev.summary)}</div>` : ""}
+            ${evHtml}
             ${noteTxt ? `<div class="tt-note">🔥 抖音峰值：${esc(noteTxt)}</div>` : ""}
           `;
         }
@@ -2917,6 +3308,7 @@
 
     if (pinned) applySeriesFocus(pinned);
     renderNavigator(ent, allDates, s0, s1);
+    renderAnnStrip(selEnts);
     renderMacro(allDates, s0, s1, W, padL, padR);
     document.getElementById("viewBack").disabled = !state.viewHistory.length;
 
@@ -3384,6 +3776,75 @@
     });
   }
 
+  /* ===================== P2-2：巨潮官方白名单公告事件轴 ===================== */
+  function renderAnnStrip(selEnts) {
+    const el = document.getElementById("annStrip");
+    if (!el) return;
+    const ann = state.data.announcements;
+    const byEnt = ann?.by_entity || {};
+    const selStocks = (selEnts || []).filter(e => e.entity_type === "stock");
+    const hasHk = selStocks.some(e => e.currency === "HKD");
+    const hkEnts = selStocks.filter(e => e.currency === "HKD");
+    const cats = [
+      ["all", "全部"],
+      ["sales", "月度销售"],
+      ["earnings", "季报业绩"],
+      ["financing", "定增/债"],
+      ["capital", "增减持/回购"],
+      ["research", "机构调研"],
+    ];
+
+    let items = [];
+    for (const s of selStocks) {
+      const rec = byEnt[s.entity_id];
+      const evs = rec?.events || rec?.items || [];
+      for (const it of evs) {
+        items.push({ ...it, entity_id: s.entity_id, entity_name: s.name });
+      }
+    }
+    if (!selStocks.length) {
+      for (const [eid, rec] of Object.entries(byEnt)) {
+        const evs = rec?.events || rec?.items || [];
+        for (const it of evs) items.push({ ...it, entity_id: eid, entity_name: rec.name || eid });
+      }
+    }
+    items.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    const filtered = state.annCat === "all" ? items : items.filter(x => x.category === state.annCat);
+    const shown = filtered.slice(0, 10);
+
+    const catPills = cats.map(([k, lbl]) =>
+      `<button class="pill ${state.annCat === k ? "on" : ""}" data-anncat="${k}" type="button" style="padding:2px 7px;font-size:11px;">${lbl}</button>`
+    ).join("");
+    const hkNotice = hasHk
+      ? `<div class="small" style="color:var(--warn);margin-bottom:6px;">说明：${hkEnts.map(e => esc(e.name)).join("、")} 为港股主板上市，不适用巨潮 A 股公告检索接口（相关披露请查阅港交所披露易 HKEXnews）。</div>`
+      : "";
+    const scopeLbl = selStocks.length === 1 ? `${esc(selStocks[0].name)} 近 6 个月巨潮白名单公告` : (selStocks.length > 1 ? `已选 ${selStocks.length} 股近期巨潮白名单公告` : "核心 7 家 A 股近期巨潮白名单公告");
+
+    el.innerHTML = `
+      <div class="ann-head">
+        <span><b>巨潮公告事件轴</b> · ${scopeLbl}（共 ${filtered.length} 条 · 主图竖线气泡同步标注）</span>
+        <div class="row" id="annCatPills">${catPills}</div>
+      </div>
+      ${hkNotice}
+      <div class="ann-list">
+        ${shown.length ? shown.map(it => `
+          <a class="ann-chip" href="${esc(it.url)}" target="_blank" rel="noopener" title="${esc(it.date + " · " + it.entity_name + " · " + it.title)}">
+            <span class="ann-cat ${esc(it.category || "sales")}">${esc(it.category_label || "公告")}</span>
+            <span class="mono small muted">${esc((it.date || "").slice(5))}</span>
+            ${selStocks.length !== 1 ? `<b>${esc(it.entity_name)}</b>` : ""}
+            <span class="ann-title">${esc(it.title)}</span>
+            <span class="faint">↗</span>
+          </a>`).join("")
+        : `<span class="small faint">${hasHk && selStocks.length === 1 ? "港股不适用巨潮 A 股公告接口" : "当前分类下近 6 个月暂无符合白名单条件的巨潮官方公告"}</span>`}
+      </div>`;
+    el.querySelectorAll("#annCatPills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.annCat = btn.dataset.anncat;
+        renderAnnStrip(selEnts);
+      });
+    });
+  }
+
   /* ===================== 885573 · 33 股底表（#12） ===================== */
   function renderUniverse() {
     const uni = state.data.universe || [];
@@ -3393,8 +3854,9 @@
       return;
     }
     const f = state.uniFilter;
-    let rows = uni.filter(u => f.pool === "all" || u.pool === f.pool)
-      .filter(u => u.hog_rev_share == null ? !f.hideMissing && f.minShare === 0 : u.hog_rev_share >= f.minShare / 100);
+    const poolRows = uni.filter(u => f.pool === "all" || u.pool === f.pool);
+    const missingKept = poolRows.filter(u => u.hog_rev_share == null);
+    let rows = poolRows.filter(u => u.hog_rev_share == null ? !f.hideMissing : u.hog_rev_share >= f.minShare / 100);
     const { key, dir } = state.uniSort;
     rows = [...rows].sort((a, b) => {
       if (key === "em_pct" && a.em_pool_type !== b.em_pool_type) return a.em_pool_type === "cn_a" ? -1 : 1;
@@ -3407,6 +3869,19 @@
     sortArrows("#uniTable th.sortable", key, dir, "usort");
     document.getElementById("uniShareVal").textContent = `${f.minShare}%`;
     document.getElementById("uniCount").textContent = `显示 ${rows.length} / ${uni.length}`;
+    const hintEl = document.getElementById("uniMissingHint");
+    if (hintEl) {
+      if (f.minShare > 0 && !f.hideMissing && missingKept.length > 0) {
+        const wens = missingKept.find(u => u.entity_id === "300498.SZ");
+        const wensTxt = wens && wens.hog_rev_reference_share != null
+          ? `含<b>温氏股份</b>（肉猪含毛猪+鲜品未单列活猪，参考口径 ${fmt(wens.hog_rev_reference_share * 100, 1)}%）`
+          : "";
+        hintEl.hidden = false;
+        hintEl.innerHTML = `口径保护提示：当前生猪营收占比下限 <b>≥ ${f.minShare}%</b>，但默认保留 <b>${missingKept.length}</b> 只年报未单列纯活猪占比的标的${wensTxt ? "（" + wensTxt + "）" : ""}，避免误筛头部猪企；如需严格隐藏请勾选上方「隐藏占比缺失」。`;
+      } else {
+        hintEl.hidden = true;
+      }
+    }
     const pct = v => v == null ? null : v * 100;
     body.innerHTML = rows.map(u => {
       const ccy = u.currency === "HKD" ? "HK$" : "¥";
@@ -3434,36 +3909,415 @@
     }).join("") || '<tr><td colspan="9" class="faint">没有满足筛选条件的股票</td></tr>';
   }
 
-  /* ===================== 估值对比与小沙盘 ===================== */
-  function renderValuationTable() {
-    let stocks = state.data.entities.filter(e => e.entity_type === "stock" && e.valuation);
-    const { key, dir } = state.valSort;
-    if (key) {
-      const val = e => { const m = getEntityLiveMarket(e); return { mcap: m.mcapCny, pb: m.pb, debt: e.valuation.debt_ratio, mcapHead: m.mcapHead, evHead: e.valuation.net_debt_yi != null ? m.evHead : null }[key]; };
-      stocks = [...stocks].sort((a, b) => { const x = val(a), y = val(b); return x == null ? 1 : y == null ? -1 : (x - y) * dir; });
-    }
-    sortArrows("th.sortable[data-vsort]", key, dir, "vsort");
-    document.getElementById("valTableBody").innerHTML = stocks.map(e => {
+  /* ===================== 估值对比、P1-1 安全边际、P0-4 二维散点图与小沙盘 ===================== */
+  function getValuationRows(includeExt) {
+    const coreStocks = state.data.entities.filter(e => e.entity_type === "stock" && e.valuation).map(e => {
       const m = getEntityLiveMarket(e);
       const v = e.valuation;
-      const eqNote = `PB = 收盘价 ÷ 每股净资产；净资产取 ${v.report_period} 归母权益 ${v.parent_equity_yi} 亿${v.other_equity_tools_yi ? ` − 其他权益工具 ${v.other_equity_tools_yi} 亿` : ""}`;
-      const evNote = v.net_debt_yi != null ? `EV = 市值 + 净债务 ${v.net_debt_yi} 亿（${v.report_period}；${v.net_debt_basis || ""}）` : (v.net_debt_reason || "净债务未按统一口径核验，不给 EV");
-      const debtNote = v.debt_ratio_note ? ` title="${esc(v.debt_ratio_note)}"` : "";
-      const cost = v.cost_latest_kg == null ? '<span class="faint">未披露</span>'
-        : `<span class="${v.cost_stale ? "gray-cell" : ""}" title="${esc((v.cost_basis || "") + (v.cost_source ? " · 来源 " + v.cost_source : ""))}">${fmt(v.cost_latest_kg, 1)} 元/kg</span>
-           <div class="small ${v.cost_stale ? "gray-cell" : "faint"}">${v.cost_month ? esc(v.cost_month) + (v.cost_stale ? ` · ${v.cost_age_days} 天前，已过期` : "") : "月份未标注 · 置灰"}</div>`;
-      return `<tr>
-        <td><b>${esc(e.name)}</b> <span class="mono small faint">${esc(e.entity_id)}</span>${e.currency === "HKD" ? ' <span class="badge b-hk">HKD折算</span>' : ""}</td>
-        <td><span class="${v.report_period.endsWith("Q3") ? "" : "badge b-hk"}">${esc(v.report_period)}</span><div class="small faint">公告 ${esc(v.notice_date)}${v.verify_source ? ` · <a href="${esc(v.verify_source)}" target="_blank" rel="noopener">原文</a>` : ""}</div></td>
-        <td class="n"><b>${fmt(m.mcapCny, 1)}</b><div class="small faint">${esc((v.price_date || "").slice(5))} 收盘</div></td>
-        <td class="n" title="${esc(eqNote + "；历史区间：" + (v.pb_hist_basis || "—"))}"><b>${fmt(m.pb, 2)}x</b> <span class="faint small">${v.pb_hist_median != null ? `(中位 ${fmt(v.pb_hist_median, 2)}x)` : "(无免费历史)"}</span></td>
-        <td class="n"${debtNote}>${fmt(v.debt_ratio * 100, 1)}%${v.debt_ratio_note ? ' <span class="faint small">*</span>' : ""}</td>
-        <td class="n" title="${esc(v.run_rate_basis || "公司公告年化出栏口径")}；2027 假设 ${v.v_2027_base_wan ?? "—"} 万头">${fmt(v.run_rate_heads_wan, 0)}</td>
-        <td class="n" title="市值 ÷ 年化出栏">${fmt(m.mcapHead, 0)}</td>
-        <td class="n" title="${esc(evNote)}"><b>${v.net_debt_yi != null ? fmt(m.evHead, 0) : '<span class="faint">—</span>'}</b></td>
+      return {
+        entity_id: e.entity_id,
+        name: e.name,
+        currency: e.currency,
+        isCore: true,
+        report_period: v.report_period,
+        notice_date: v.notice_date,
+        verify_source: v.verify_source,
+        price_date: v.price_date,
+        mcap_yi_cny: m.mcapCny,
+        pb: m.pb,
+        pb_hist_median: v.pb_hist_median,
+        pb_hist_basis: v.pb_hist_basis,
+        parent_equity_yi: v.parent_equity_yi,
+        other_equity_tools_yi: v.other_equity_tools_yi,
+        debt_ratio: v.debt_ratio,
+        debt_ratio_note: v.debt_ratio_note,
+        net_debt_yi: v.net_debt_yi,
+        net_debt_basis: v.net_debt_basis,
+        net_debt_reason: v.net_debt_reason,
+        run_rate_heads_wan: v.run_rate_heads_wan,
+        run_rate_basis: v.run_rate_basis,
+        v_2027_base_wan: v.v_2027_base_wan,
+        mcap_per_head_yuan: m.mcapHead,
+        ev_per_head_yuan: v.net_debt_yi != null ? m.evHead : null,
+        cost_latest_kg: v.cost_latest_kg,
+        cost_month: v.cost_month,
+        cost_stale: v.cost_stale,
+        cost_age_days: v.cost_age_days,
+        cost_basis: v.cost_basis,
+        cost_source: v.cost_source,
+        cash_yi: v.cash_yi,
+        unrestricted_cash_yi: v.unrestricted_cash_yi,
+        short_debt_yi: v.short_debt_yi,
+        short_debt_breakdown: v.short_debt_breakdown,
+        cash_short_debt_ratio: v.cash_short_debt_ratio,
+        unrestricted_cash_short_debt_ratio: v.unrestricted_cash_short_debt_ratio,
+        cash_basis: v.cash_basis,
+        short_debt_basis: v.short_debt_basis,
+        ocf_q_yi: v.ocf_q_yi,
+        ocf_period: v.ocf_period,
+        safety_lag_note: v.safety_lag_note,
+        stress_runway_months: v.stress_runway_months,
+        stress_monthly_burn_yi: v.stress_monthly_burn_yi,
+        stress_spot_price_kg: v.stress_spot_kg,
+        stress_basis: v.stress_disclaimer,
+        stress_reason: v.stress_reason,
+      };
+    });
+    if (!includeExt) return coreStocks;
+    const extRows = (state.data.universe || [])
+      .filter(u => u.pool === "ext" && u.valuation_ext_compare)
+      .map(u => ({
+        entity_id: u.entity_id,
+        name: u.name,
+        currency: u.currency,
+        isCore: false,
+        report_period: u.report_period,
+        notice_date: u.notice_date,
+        verify_source: u.verify_source,
+        price_date: u.price_date,
+        mcap_yi_cny: u.mcap_yi_cny,
+        pb: u.pb,
+        pb_hist_median: null,
+        pb_hist_basis: "扩展对比股暂未拉取历史 PB 分位",
+        parent_equity_yi: u.parent_equity_yi,
+        other_equity_tools_yi: u.other_equity_tools_yi,
+        debt_ratio: u.debt_ratio,
+        debt_ratio_note: null,
+        net_debt_yi: u.net_debt_yi,
+        net_debt_basis: u.net_debt_basis,
+        net_debt_reason: u.net_debt_yi == null ? "净债务未核验" : null,
+        run_rate_heads_wan: u.run_rate_heads_wan,
+        run_rate_basis: u.run_rate_basis,
+        v_2027_base_wan: null,
+        mcap_per_head_yuan: u.mcap_per_head_yuan,
+        ev_per_head_yuan: u.ev_per_head_yuan,
+        cost_latest_kg: u.cost_latest_kg,
+        cost_month: null,
+        cost_stale: u.cost_stale,
+        cost_age_days: null,
+        cost_basis: null,
+        cost_source: null,
+        cash_yi: u.cash_yi,
+        unrestricted_cash_yi: u.unrestricted_cash_yi,
+        short_debt_yi: u.short_debt_yi,
+        short_debt_breakdown: u.short_debt_breakdown,
+        cash_short_debt_ratio: u.cash_short_debt_ratio,
+        unrestricted_cash_short_debt_ratio: u.unrestricted_cash_short_debt_ratio,
+        cash_basis: u.cash_basis,
+        short_debt_basis: u.short_debt_basis,
+        ocf_q_yi: u.ocf_q_yi,
+        ocf_period: u.ocf_period,
+        safety_lag_note: u.safety_lag_note,
+        stress_runway_months: u.stress_runway_months,
+        stress_monthly_burn_yi: u.stress_monthly_burn_yi,
+        stress_spot_price_kg: u.stress_spot_kg,
+        stress_basis: u.stress_disclaimer,
+        stress_reason: u.stress_reason,
+      }));
+    return [...coreStocks, ...extRows];
+  }
+
+  function renderValuationTable() {
+    document.querySelectorAll("#valScopePills .pill").forEach(b => b.classList.toggle("on", b.dataset.vscope === state.valScope));
+    let rows = getValuationRows(state.valScope === "ext14");
+    const { key, dir } = state.valSort;
+    if (key) {
+      const val = r => ({
+        mcap: r.mcap_yi_cny,
+        pb: r.pb,
+        debt: r.debt_ratio,
+        cashRatio: r.cash_short_debt_ratio,
+        ocf: r.ocf_q_yi,
+        runway: r.stress_runway_months,
+        mcapHead: r.mcap_per_head_yuan,
+        evHead: r.ev_per_head_yuan,
+      }[key]);
+      rows = [...rows].sort((a, b) => {
+        const x = val(a), y = val(b);
+        return x == null ? 1 : y == null ? -1 : (x - y) * dir;
+      });
+    }
+    sortArrows("th.sortable[data-vsort]", key, dir, "vsort");
+    document.getElementById("valTableBody").innerHTML = rows.map(r => {
+      const eqNote = `PB = 收盘价 ÷ 每股净资产；净资产取 ${r.report_period} 归母权益 ${r.parent_equity_yi} 亿${r.other_equity_tools_yi ? ` − 其他权益工具 ${r.other_equity_tools_yi} 亿` : ""}`;
+      const evNote = r.net_debt_yi != null ? `EV = 市值 + 净债务 ${r.net_debt_yi} 亿（${r.report_period}；${r.net_debt_basis || ""}）` : (r.net_debt_reason || "净债务未按统一口径核验，不给 EV");
+      const debtNote = r.debt_ratio_note ? ` title="${esc(r.debt_ratio_note)}"` : "";
+      const isLag = r.report_period && !r.report_period.endsWith("Q3");
+
+      // Cash-to-short-debt ratio formatting & tooltip
+      let cashCell = '<span class="faint">—</span>';
+      if (r.cash_short_debt_ratio != null) {
+        const cls = r.cash_short_debt_ratio < 0.5 ? "safety-low" : r.cash_short_debt_ratio < 1.0 ? "safety-mid" : "safety-ok";
+        const bd = r.short_debt_breakdown;
+        const bdTxt = bd && typeof bd === "object"
+          ? `短期借款 ${fmt(bd.short_loan_yi, 2)} + 一年内到期非流动负债 ${fmt(bd.noncurrent_1y_yi, 2)} + 应付短期债券 ${fmt(bd.short_bond_yi, 2)} 亿`
+          : (typeof bd === "string" ? bd : "");
+        const tipParts = [
+          `货币资金 ${fmt(r.cash_yi, 2)} 亿 ÷ 短期有息负债 ${fmt(r.short_debt_yi, 2)} 亿`,
+          bdTxt ? `短债构成：${bdTxt}` : "",
+          r.cash_basis || "",
+          r.unrestricted_cash_short_debt_ratio != null ? `剔除受限资金后：${fmt(r.unrestricted_cash_yi, 2)} 亿 / ${fmt(r.unrestricted_cash_short_debt_ratio, 2)}x` : "",
+          r.safety_lag_note || "",
+        ].filter(Boolean).join("；");
+        cashCell = `<span class="${cls}" title="${esc(tipParts)}">${fmt(r.cash_short_debt_ratio, 2)}x</span>
+          <div class="small faint">${fmt(r.cash_yi, 1)} / ${fmt(r.short_debt_yi, 1)}亿</div>
+          ${r.unrestricted_cash_short_debt_ratio != null
+            ? `<div class="small muted">剔受限 ${fmt(r.unrestricted_cash_short_debt_ratio, 2)}x</div>`
+            : `<div class="small faint">含受限口径</div>`}`;
+      }
+
+      // Quarterly OCF cell
+      let ocfCell = '<span class="faint">—</span>';
+      if (r.ocf_q_yi != null) {
+        const ocfCls = r.ocf_q_yi > 0 ? "down" : r.ocf_q_yi < 0 ? "up" : "";
+        ocfCell = `<b class="${ocfCls}" title="${esc((r.ocf_period || "") + (r.safety_lag_note ? " · " + r.safety_lag_note : ""))}">${r.ocf_q_yi > 0 ? "+" : ""}${fmt(r.ocf_q_yi, 2)}</b>
+          <div class="small ${isLag ? "warn" : "faint"}">${esc(r.ocf_period || (isLag ? "2026H1半年" : "2026Q3单季"))}</div>`;
+      }
+
+      // Conditional Spot Stress Runway cell
+      let runwayCell = `<span class="faint" title="${esc(r.stress_reason || "缺 90 天内有效完全成本，严禁测算")}">—</span><div class="small faint">缺可靠成本</div>`;
+      if (r.stress_runway_months != null) {
+        const rwCls = r.stress_runway_months < 6 ? "safety-low" : r.stress_runway_months < 12 ? "safety-mid" : "safety-ok";
+        runwayCell = `<span class="${rwCls}" title="${esc(r.stress_basis || "")}">${fmt(r.stress_runway_months, 1)} 月</span>
+          <div class="small faint">月烧 ${fmt(r.stress_monthly_burn_yi, 2)}亿@${fmt(r.stress_spot_price_kg, 2)}</div>`;
+      } else if (r.stress_reason && r.stress_reason.includes("高于有效完全成本")) {
+        runwayCell = `<span class="safety-ok" title="${esc(r.stress_reason)}">正现金流</span><div class="small faint">现货&gt;成本</div>`;
+      }
+
+      const cost = r.cost_latest_kg == null ? '<span class="faint">未披露</span>'
+        : `<span class="${r.cost_stale ? "gray-cell" : ""}" title="${esc((r.cost_basis || "") + (r.cost_source ? " · 来源 " + r.cost_source : ""))}">${fmt(r.cost_latest_kg, 1)} 元/kg</span>
+           <div class="small ${r.cost_stale ? "gray-cell" : "faint"}">${r.cost_month ? esc(r.cost_month) + (r.cost_stale ? ` · ${r.cost_age_days}天过期` : "") : "月份未标注·置灰"}</div>`;
+
+      return `<tr data-veid="${esc(r.entity_id)}" class="${state.highlightValEid === r.entity_id ? "val-row-hl" : ""}">
+        <td><b>${esc(r.name)}</b> <span class="mono small faint">${esc(r.entity_id)}</span>
+          ${r.isCore ? "" : ' <span class="badge b-part">扩展对比</span>'}
+          ${r.currency === "HKD" ? ' <span class="badge b-hk">HKD折算</span>' : ""}</td>
+        <td><span class="${isLag ? "badge b-hk" : ""}" title="${esc(r.safety_lag_note || "")}">${esc(r.report_period)}${isLag ? " · 滞后1季" : ""}</span>
+          <div class="small faint">公告 ${esc(r.notice_date)}${r.verify_source ? ` · <a href="${esc(r.verify_source)}" target="_blank" rel="noopener">原文</a>` : ""}</div></td>
+        <td class="n"><b>${fmt(r.mcap_yi_cny, 1)}</b><div class="small faint">${esc((r.price_date || "").slice(5))} 收盘</div></td>
+        <td class="n" title="${esc(eqNote + "；历史区间：" + (r.pb_hist_basis || "—"))}"><b>${fmt(r.pb, 2)}x</b> <div class="small faint">${r.pb_hist_median != null ? `中位 ${fmt(r.pb_hist_median, 2)}x` : "无历史中位"}</div></td>
+        <td class="n"${debtNote}>${r.debt_ratio != null ? fmt(r.debt_ratio * 100, 1) + "%" : "—"}${r.debt_ratio_note ? ' <span class="faint small">*</span>' : ""}</td>
+        <td class="n">${cashCell}</td>
+        <td class="n">${ocfCell}</td>
+        <td class="n">${runwayCell}</td>
+        <td class="n" title="${esc(r.run_rate_basis || "公告年化出栏口径")}${r.v_2027_base_wan ? `；2027假设 ${r.v_2027_base_wan} 万头` : ""}">${r.run_rate_heads_wan != null ? fmt(r.run_rate_heads_wan, 0) : "—"}</td>
+        <td class="n" title="市值 ÷ 年化出栏">${r.mcap_per_head_yuan != null ? fmt(r.mcap_per_head_yuan, 0) : "—"}</td>
+        <td class="n" title="${esc(evNote)}"><b>${r.ev_per_head_yuan != null ? fmt(r.ev_per_head_yuan, 0) : '<span class="faint">—</span>'}</b></td>
         <td class="n">${cost}</td>
       </tr>`;
     }).join("");
+  }
+
+  /* ===================== P0-4：原生 SVG 跨股二维象限散点图 ===================== */
+  function renderScatterPlot() {
+    const svgBox = document.getElementById("scatterSvg");
+    const missBox = document.getElementById("scatterMissing");
+    const tip = document.getElementById("scatterTooltip");
+    const wrap = document.getElementById("scatterWrap");
+    if (!svgBox || !missBox) return;
+
+    document.querySelectorAll("#scatterModePills .pill").forEach(b => b.classList.toggle("on", b.dataset.scmode === state.scatterMode));
+    // Always pull all 14 (core 8 + ext 6) so the scatter plot gives a rich cross-stock comparison
+    const all14 = getValuationRows(true);
+    const mode = state.scatterMode;
+    const cfg = {
+      ev_cost: {
+        xLabel: "最新有效完全成本（元/kg，越左成本越优）",
+        yLabel: "头均 EV（元/头，越下估值越低）",
+        xVal: r => (r.cost_latest_kg != null && !r.cost_stale) ? r.cost_latest_kg : null,
+        yVal: r => r.ev_per_head_yuan,
+        xFmt: v => v.toFixed(1) + "元",
+        yFmt: v => Math.round(v).toLocaleString("zh-CN"),
+        missReason: r => {
+          const reasons = [];
+          if (r.cost_latest_kg == null) reasons.push("缺完全成本");
+          else if (r.cost_stale) reasons.push(r.cost_month ? `成本过期(${r.cost_month})` : "成本未标月份置灰");
+          if (r.ev_per_head_yuan == null) reasons.push("缺头均EV");
+          return reasons.join("+");
+        },
+        quadrants: ["高EV · 低成本", "高EV · 高成本", "低EV · 低成本（黄金象限）", "低EV · 高成本"],
+        bestQ: 2,
+      },
+      pb_cash: {
+        xLabel: "现金短债比（x，越右短期安全垫越厚 · 1.0x 为完全覆盖线）",
+        yLabel: "最新 PB（x，越下越低估）",
+        xVal: r => r.cash_short_debt_ratio,
+        yVal: r => r.pb,
+        xFmt: v => v.toFixed(2) + "x",
+        yFmt: v => v.toFixed(2) + "x",
+        refX: 1.0,
+        refXLabel: "1.0x 覆盖线",
+        missReason: r => [r.cash_short_debt_ratio == null ? "缺现金短债比" : "", r.pb == null ? "缺PB" : ""].filter(Boolean).join("+"),
+        quadrants: ["高PB · 弱现金垫", "高PB · 强现金垫", "低PB · 弱现金垫", "低PB · 强现金垫（安全低估）"],
+        bestQ: 3,
+      },
+      pb_debt: {
+        xLabel: "资产负债率（%，越左杠杆越低）",
+        yLabel: "最新 PB（x，越下越低估）",
+        xVal: r => r.debt_ratio != null ? +(r.debt_ratio * 100).toFixed(2) : null,
+        yVal: r => r.pb,
+        xFmt: v => v.toFixed(1) + "%",
+        yFmt: v => v.toFixed(2) + "x",
+        refX: 60.0,
+        refXLabel: "60% 警戒参考",
+        missReason: r => [r.debt_ratio == null ? "缺负债率" : "", r.pb == null ? "缺PB" : ""].filter(Boolean).join("+"),
+        quadrants: ["高PB · 低负债", "高PB · 高负债", "低PB · 低负债（稳健低估）", "低PB · 高负债"],
+        bestQ: 2,
+      },
+    }[mode];
+
+    const pts = [], missing = [];
+    for (const r of all14) {
+      const xv = cfg.xVal(r), yv = cfg.yVal(r);
+      if (xv != null && yv != null && Number.isFinite(xv) && Number.isFinite(yv)) {
+        pts.push({ r, x: xv, y: yv });
+      } else {
+        missing.push({ r, reason: cfg.missReason(r) });
+      }
+    }
+
+    const narrow = window.matchMedia("(max-width: 640px)").matches;
+    const W = narrow ? 480 : 960, H = narrow ? 320 : 340;
+    const padL = narrow ? 54 : 68, padR = 26, padT = 26, padB = 42;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+
+    if (!pts.length) {
+      svgBox.innerHTML = `<p class="small faint" style="padding:18px;text-align:center;">当前维度暂无满足严格口径的完整坐标标的。</p>`;
+    } else {
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      const xSpan = Math.max(Math.max(...xs) - Math.min(...xs), mode === "ev_cost" ? 1.5 : 0.4);
+      const ySpan = Math.max(Math.max(...ys) - Math.min(...ys), mode === "ev_cost" ? 600 : 0.6);
+      const xMin = Math.max(0, Math.min(...xs) - xSpan * 0.16);
+      const xMax = Math.max(...xs) + xSpan * 0.16;
+      const yMin = Math.max(0, Math.min(...ys) - ySpan * 0.16);
+      const yMax = Math.max(...ys) + ySpan * 0.16;
+      const xPx = v => padL + ((v - xMin) / Math.max(xMax - xMin, 1e-6)) * plotW;
+      const yPx = v => padT + plotH - ((v - yMin) / Math.max(yMax - yMin, 1e-6)) * plotH;
+
+      const sortedX = [...xs].sort((a, b) => a - b);
+      const sortedY = [...ys].sort((a, b) => a - b);
+      const medX = sortedX[Math.floor(sortedX.length / 2)];
+      const medY = sortedY[Math.floor(sortedY.length / 2)];
+      const qx = cfg.refX != null && cfg.refX > xMin && cfg.refX < xMax ? cfg.refX : medX;
+
+      let g = "";
+      // Grid lines
+      for (let k = 0; k <= 4; k++) {
+        const xv = xMin + (xMax - xMin) * k / 4, xx = xPx(xv);
+        g += `<line x1="${xx.toFixed(1)}" y1="${padT}" x2="${xx.toFixed(1)}" y2="${padT + plotH}" stroke="var(--hair)"/>`;
+        g += `<text x="${xx.toFixed(1)}" y="${padT + plotH + 15}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${cfg.xFmt(xv)}</text>`;
+        const yv = yMin + (yMax - yMin) * k / 4, yy = yPx(yv);
+        g += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--hair)"/>`;
+        g += `<text x="${padL - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--muted)">${cfg.yFmt(yv)}</text>`;
+      }
+      // Quadrant crosshair lines
+      const qxP = xPx(qx), qyP = yPx(medY);
+      g += `<line x1="${qxP.toFixed(1)}" y1="${padT}" x2="${qxP.toFixed(1)}" y2="${padT + plotH}" stroke="var(--accent)" stroke-dasharray="4 3" opacity=".55"/>`;
+      g += `<line x1="${padL}" y1="${qyP.toFixed(1)}" x2="${W - padR}" y2="${qyP.toFixed(1)}" stroke="var(--accent)" stroke-dasharray="4 3" opacity=".55"/>`;
+      if (cfg.refXLabel) {
+        g += `<text x="${(qxP + 4).toFixed(1)}" y="${padT + 11}" font-size="9.5" fill="var(--accent)">${cfg.refXLabel}</text>`;
+      }
+      // Quadrant labels (highlight true golden quadrant dynamically)
+      const qStyle = i => i === cfg.bestQ ? 'fill="var(--down)" font-weight="600"' : 'fill="var(--faint)"';
+      g += `<text x="${padL + 6}" y="${padT + 14}" font-size="10" ${qStyle(0)}>${cfg.quadrants[0]}</text>`;
+      g += `<text x="${W - padR - 6}" y="${padT + 14}" text-anchor="end" font-size="10" ${qStyle(1)}>${cfg.quadrants[1]}</text>`;
+      g += `<text x="${padL + 6}" y="${padT + plotH - 6}" font-size="10" ${qStyle(2)}>${cfg.quadrants[2]}</text>`;
+      g += `<text x="${W - padR - 6}" y="${padT + plotH - 6}" text-anchor="end" font-size="10" ${qStyle(3)}>${cfg.quadrants[3]}</text>`;
+
+      // Axis captions
+      g += `<text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--muted)">${cfg.xLabel}</text>`;
+      g += `<text x="${padL + 4}" y="${padT - 8}" font-size="11" font-weight="600" fill="var(--muted)">${cfg.yLabel} · 实心=核心8股 · 虚边=扩展6股</text>`;
+
+      // Precompute bubble positions, draw circles first, then score 4-way label placement to avoid circles & labels
+      const bubbles = pts.map(p => ({
+        p,
+        cx: xPx(p.x),
+        cy: yPx(p.y),
+        rad: Math.max(6, Math.min(18, 4.5 + Math.sqrt(Math.max(p.r.mcap_yi_cny || 20, 10)) * 0.65)),
+        isLag: p.r.report_period && !p.r.report_period.endsWith("Q3"),
+      }));
+      for (const b of bubbles) {
+        const col = b.p.r.isCore ? colorOf(b.p.r.entity_id) : "#64748b";
+        g += `<circle class="scatter-dot" data-seid="${esc(b.p.r.entity_id)}" data-iscore="${b.p.r.isCore ? "1" : "0"}" cx="${b.cx.toFixed(1)}" cy="${b.cy.toFixed(1)}" r="${b.rad.toFixed(1)}" fill="${col}" fill-opacity="${b.p.r.isCore ? "0.78" : "0.45"}" stroke="${b.p.r.isCore ? "var(--bg)" : col}" stroke-width="${b.p.r.isCore ? "1.6" : "1.8"}" ${b.p.r.isCore ? "" : 'stroke-dasharray="3 2"'}/>`;
+      }
+      const placedLabels = [];
+      for (const b of bubbles) {
+        const lbl = b.p.r.name.replace(/股份|食品|农牧|生物|科技|智农/g, "") + (b.isLag ? "(H1)" : "");
+        const lw = Math.max(24, lbl.length * 10);
+        const cands = [
+          { lx: b.cx, ly: b.cy - b.rad - 5, anchor: "middle", pen: 0 },
+          { lx: b.cx, ly: b.cy + b.rad + 12, anchor: "middle", pen: 1 },
+          { lx: b.cx + b.rad + 4, ly: b.cy + 3.5, anchor: "start", pen: 2 },
+          { lx: b.cx - b.rad - 4, ly: b.cy + 3.5, anchor: "end", pen: 2 },
+          { lx: b.cx, ly: b.cy - b.rad - 17, anchor: "middle", pen: 4 },
+          { lx: b.cx, ly: b.cy + b.rad + 24, anchor: "middle", pen: 4 },
+        ];
+        let best = cands[0], bestScore = 1e9;
+        for (const c of cands) {
+          const x0 = c.anchor === "middle" ? c.lx - lw / 2 : c.anchor === "start" ? c.lx : c.lx - lw;
+          const x1 = x0 + lw, y0 = c.ly - 10, y1 = c.ly + 2;
+          let sc = c.pen;
+          if (x0 < padL + 2 || x1 > W - padR - 2 || y0 < padT + 2 || y1 > padT + plotH - 2) sc += 50;
+          for (const ob of bubbles) {
+            if (ob === b) continue;
+            const nearX = Math.max(x0, Math.min(ob.cx, x1));
+            const nearY = Math.max(y0, Math.min(ob.cy, y1));
+            if (Math.hypot(ob.cx - nearX, ob.cy - nearY) < ob.rad + 3) sc += 25;
+          }
+          for (const pl of placedLabels) {
+            if (!(x1 < pl.x0 - 2 || x0 > pl.x1 + 2 || y1 < pl.y0 - 1 || y0 > pl.y1 + 1)) sc += 30;
+          }
+          if (sc < bestScore) { bestScore = sc; best = { ...c, x0, x1, y0, y1 }; }
+        }
+        placedLabels.push(best);
+        g += `<text x="${best.lx.toFixed(1)}" y="${best.ly.toFixed(1)}" text-anchor="${best.anchor}" font-size="${narrow ? 9.5 : 10.5}" font-weight="${b.p.r.isCore ? "600" : "400"}" fill="var(--fg)" style="pointer-events:none;paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round;">${esc(lbl)}</text>`;
+      }
+
+      svgBox.innerHTML = `<svg viewBox="0 0 ${W} ${H}" id="scatterSvgEl" role="img" aria-label="跨股二维估值象限图">${g}</svg>`;
+      const ptByEid = new Map(pts.map(p => [p.r.entity_id, p]));
+      svgBox.querySelectorAll(".scatter-dot").forEach(dot => {
+        const eid = dot.dataset.seid;
+        const pt = ptByEid.get(eid);
+        if (!pt) return;
+        dot.addEventListener("pointerenter", e => {
+          const r = pt.r;
+          tip.innerHTML = `
+            <div class="tt-head"><span>${esc(r.name)} (${esc(r.entity_id)})</span><span>${r.isCore ? "核心股" : "扩展对比股"} · ${esc(r.report_period)}</span></div>
+            <div class="tt-row"><span>市值 / PB</span><b>${fmt(r.mcap_yi_cny, 1)} 亿 / ${fmt(r.pb, 2)}x</b></div>
+            <div class="tt-row"><span>头均 EV / 资产负债率</span><span>${r.ev_per_head_yuan != null ? fmt(r.ev_per_head_yuan, 0) + " 元" : "—"} / ${r.debt_ratio != null ? fmt(r.debt_ratio * 100, 1) + "%" : "—"}</span></div>
+            <div class="tt-row"><span>现金短债比 / 单季OCF</span><span>${r.cash_short_debt_ratio != null ? fmt(r.cash_short_debt_ratio, 2) + "x" : "—"} / ${r.ocf_q_yi != null ? fmt(r.ocf_q_yi, 2) + "亿" : "—"}</span></div>
+            <div class="tt-row"><span>有效完全成本 / 压测跑道</span><span>${r.cost_latest_kg != null && !r.cost_stale ? fmt(r.cost_latest_kg, 1) + "元/kg" : "未披露/置灰"} / ${r.stress_runway_months != null ? fmt(r.stress_runway_months, 1) + "月" : "—"}</span></div>
+            <div class="tt-note">${r.isCore ? "点击气泡 → 下钻主图 K 线并切换下方估值沙盘" : "点击气泡 → 展开并高亮估值表对应行"}</div>`;
+          tip.style.display = "block";
+          const wr = wrap.getBoundingClientRect();
+          let left = (e.clientX - wr.left) + 14;
+          if (left + tip.offsetWidth > wr.width - 8) left = (e.clientX - wr.left) - tip.offsetWidth - 14;
+          tip.style.left = Math.max(8, left) + "px";
+          tip.style.top = Math.max(8, (e.clientY - wr.top) - 24) + "px";
+        });
+        dot.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+        dot.addEventListener("click", () => {
+          tip.style.display = "none";
+          state.highlightValEid = eid;
+          if (pt.r.isCore) {
+            state.sbEntity = eid;
+            selectEntity(eid, true);
+          } else {
+            state.valScope = "ext14";
+            renderValuationTable();
+            const tr = document.querySelector(`tr[data-veid="${eid}"]`);
+            if (tr) tr.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+      });
+    }
+
+    if (missing.length) {
+      missBox.innerHTML = `<b>缺坐标标的（已严格移出坐标系，绝不填 0 或用过期成本凑数，共 ${missing.length} 家）：</b>`
+        + missing.map(m => `<span style="display:inline-block;margin-right:8px;">${esc(m.r.name)}<span class="faint">（${esc(m.reason)}）</span></span>`).join("");
+    } else {
+      missBox.innerHTML = `<span class="down">全部 14 只核心与扩展对比标的均具备完整双轴坐标（德康为 2026H1 滞后 1 季口径）。</span>`;
+    }
   }
 
   function futuresAnchor() {
@@ -4130,6 +4984,7 @@
     renderTierTable();
     renderUniverse();
     renderValuationTable();
+    renderScatterPlot();
     renderMiniSandbox();
     renderFlows();
     renderFutures();
@@ -4143,6 +4998,18 @@
     // P0-2 / P0-3 interactive toggles: crowding scope, flows tab (margin/southbound), sales view (single/compare)
     document.querySelectorAll("#crowdModePills .pill").forEach(btn => {
       btn.addEventListener("click", () => { state.crowdMode = btn.dataset.cmode; renderFlows(); });
+    });
+    document.querySelectorAll("#macroModePills .pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.macroMode = btn.dataset.macromode;
+        if (lastMacroArgs) renderMacro(...lastMacroArgs);
+      });
+    });
+    document.querySelectorAll("#valScopePills .pill").forEach(btn => {
+      btn.addEventListener("click", () => { state.valScope = btn.dataset.vscope; renderValuationTable(); });
+    });
+    document.querySelectorAll("#scatterModePills .pill").forEach(btn => {
+      btn.addEventListener("click", () => { state.scatterMode = btn.dataset.scmode; renderScatterPlot(); });
     });
     document.querySelectorAll("#flowTabPills .pill").forEach(btn => {
       btn.addEventListener("click", () => { state.flowTab = btn.dataset.ftab; renderFlows(); });

@@ -27,6 +27,7 @@ No paid API is used anywhere. All network access goes through an injectable
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import json
 import math
@@ -41,8 +42,32 @@ from typing import Any, Callable
 
 CST = dt.timezone(dt.timedelta(hours=8))
 MODULE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = MODULE_DIR.parents[2]
 DEFAULT_INPUTS = MODULE_DIR / "hog_macro_inputs.json"
+DEFAULT_MOA_CSV = REPO_ROOT / "reports" / "hog-cycle-asf-2027" / "data" / "processed" / "moa_sows_monthly.csv"
 SCHEMA_VERSION = "1.0"
+
+SOW_NORMAL_BASELINE_WAN = 3900.0
+SOW_LAG_MONTHS = 10
+
+NDRC_COLUMN_ID = "1836667772799598593"
+NDRC_LIST_URL = (
+    f"https://www.jgjcndrc.org.cn/prod-api/portal/artPageByColumn/{NDRC_COLUMN_ID}"
+    "?pageNum=1&pageSize={page_size}"
+)
+NDRC_ARTICLE_URL = "https://www.jgjcndrc.org.cn/prod-api/portal/article/{article_id}"
+NDRC_PAGE_URL = f"https://www.jgjcndrc.org.cn/list?clmId={NDRC_COLUMN_ID}"
+NDRC_DETAIL_URL = f"https://www.jgjcndrc.org.cn/detail?clmId={NDRC_COLUMN_ID}&tId={{article_id}}"
+NDRC_THRESHOLDS = {
+    "warning_level1": 5.0,
+    "warning_level1_label": "5:1 一级预警（过度下跌·触发收储）",
+    "breakeven": 6.0,
+    "breakeven_label": "6:1 盈亏平衡参考线（三级预警）",
+}
+FEED_BOUNDS = {
+    "C0": {"name": "玉米主连", "min": 1000.0, "max": 5000.0},
+    "M0": {"name": "豆粕主连", "min": 1500.0, "max": 8000.0},
+}
 
 NXIN_URL = (
     "https://hqb.nxin.com/hqb/chq.shtml?type=0&date=0&queryPriceVo.goodsId=1"
@@ -100,13 +125,27 @@ def parse_date(s: str) -> dt.date:
     return dt.date.fromisoformat(s)
 
 
+_DIRECT_SESSION = None
+
+
+def _get_direct_session():
+    global _DIRECT_SESSION
+    if _DIRECT_SESSION is None:
+        import requests
+
+        sess = requests.Session()
+        sess.trust_env = False
+        sess.headers["User-Agent"] = (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        )
+        _DIRECT_SESSION = sess
+    return _DIRECT_SESSION
+
+
 def default_http_get(url: str, headers: dict | None = None, *, retries: int = 3, timeout: int = 20) -> str:
     """Direct (proxy-free) GET with retries. Returns text decoded as UTF-8 (BOM stripped)."""
-    import requests
-
-    sess = requests.Session()
-    sess.trust_env = False
-    sess.headers["User-Agent"] = "Mozilla/5.0 (AlphaNotes hog-macro)"
+    sess = _get_direct_session()
     last: Exception | None = None
     for i in range(retries):
         try:
@@ -116,24 +155,21 @@ def default_http_get(url: str, headers: dict | None = None, *, retries: int = 3,
             return r.content.decode(enc, errors="replace").lstrip("\ufeff")
         except Exception as exc:  # network layer: retry then surface
             last = exc
-            time.sleep(1.5 * (i + 1))
+            time.sleep(1.0 * (i + 1))
     raise MacroDataError(f"http failed: {url}: {last}")
 
 
 def default_http_post(url: str, *, retries: int = 3, timeout: int = 20) -> str:
-    import requests
-
-    sess = requests.Session()
-    sess.trust_env = False
+    sess = _get_direct_session()
     last: Exception | None = None
     for i in range(retries):
         try:
-            r = sess.post(url, timeout=timeout, headers={"User-Agent": "Mozilla/5.0"})
+            r = sess.post(url, timeout=timeout)
             r.raise_for_status()
             return r.content.decode("utf-8", errors="replace").lstrip("\ufeff")
         except Exception as exc:
             last = exc
-            time.sleep(1.5 * (i + 1))
+            time.sleep(1.0 * (i + 1))
     raise MacroDataError(f"http post failed: {url}: {last}")
 
 
@@ -380,6 +416,127 @@ def _estimate_before_official(inp: dict, month: str, start_month: str) -> float 
         if p["month"] == month and p["kind"] == "estimate":
             return p["_raw"]
     return None
+
+
+def build_sow_history(
+    inp: dict,
+    sow_recent: list[dict],
+    asof: dt.date,
+    *,
+    moa_csv_path: Path | str | None = None,
+    min_month: str = "2021-01",
+) -> dict:
+    """Long-horizon official MOA national sow history (2021+) + YoY + 10-month lag mapping.
+
+    Reuses the repo's verified MOA monthly/quarterly CSV when present, overlays official/estimate
+    points from `build_sow` without ever mixing sample headcount with national stock.
+    """
+    csv_path = Path(moa_csv_path) if moa_csv_path else DEFAULT_MOA_CSV
+    if not csv_path.exists():
+        repo_ref = (inp.get("official_anchors") or {}).get("repo_ref")
+        if repo_ref:
+            cand = REPO_ROOT / repo_ref
+            if cand.exists():
+                csv_path = cand
+
+    by_month: dict[str, dict[str, Any]] = {}
+    asof_ym = asof.strftime("%Y-%m")
+    csv_used = False
+
+    if csv_path.exists():
+        csv_used = True
+        with csv_path.open("r", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                m = (row.get("month") or "").strip()
+                raw_val = (row.get("sow_wan") or "").strip()
+                if not re.fullmatch(r"\d{4}-\d{2}", m) or m < min_month or m > asof_ym or not raw_val:
+                    continue
+                try:
+                    val = round(float(raw_val), 1)
+                except ValueError:
+                    continue
+                if not (2500.0 <= val <= 6000.0):
+                    continue
+                yoy_raw = (row.get("sow_yoy_pct") or "").strip()
+                mom_raw = (row.get("sow_mom_pct") or "").strip()
+                yoy = round(float(yoy_raw), 2) if yoy_raw else None
+                mom = round(float(mom_raw), 2) if mom_raw else None
+                scope = (row.get("scope") or "农业农村部官方全国能繁存栏").strip()
+                url = (row.get("url") or "").strip().split(" ")[0] or None
+                by_month[m] = {
+                    "month": m,
+                    "value_wan": val,
+                    "kind": "official",
+                    "scope": scope,
+                    "mom_pct": mom,
+                    "yoy_pct": yoy,
+                    "yoy_source": "official" if yoy is not None else None,
+                    "normal_baseline_wan": SOW_NORMAL_BASELINE_WAN,
+                    "shifted_month_10m": month_add(m, SOW_LAG_MONTHS),
+                    "source": "农业农村部官方全国能繁母猪存栏",
+                    "source_url": url,
+                }
+
+    # Overlay official anchors & recent Mysteel chained estimates from build_sow()
+    for p in sow_recent:
+        m = p["month"]
+        if m < min_month or m > asof_ym:
+            continue
+        if m in by_month and by_month[m]["kind"] == "official":
+            # Keep official CSV record (which includes official YoY/URL) while refreshing value if identical
+            continue
+        by_month[m] = {
+            "month": m,
+            "value_wan": round(float(p["value_wan"]), 1),
+            "kind": p["kind"],
+            "scope": "农业农村部全国能繁季末存栏" if p["kind"] == "official" else "上海钢联综合样本月环比锚定推算",
+            "mom_pct": p.get("mom_pct"),
+            "yoy_pct": None,
+            "yoy_source": None,
+            "normal_baseline_wan": SOW_NORMAL_BASELINE_WAN,
+            "shifted_month_10m": month_add(m, SOW_LAG_MONTHS),
+            "source": p["source"],
+            "source_url": (inp.get("official_anchors") or {}).get("source_url")
+            if p["kind"] == "official"
+            else (inp.get("mysteel_sample") or {}).get("source_url"),
+        }
+
+    # Fill derived YoY strictly when an exact 12-month-prior national absolute level exists
+    ordered_months = sorted(by_month)
+    for m in ordered_months:
+        rec = by_month[m]
+        if rec["yoy_pct"] is None:
+            prev12 = by_month.get(month_add(m, -12))
+            if prev12 and prev12["value_wan"] > 0:
+                rec["yoy_pct"] = round((rec["value_wan"] / prev12["value_wan"] - 1.0) * 100.0, 2)
+                rec["yoy_source"] = "derived"
+
+    points = [by_month[m] for m in ordered_months]
+    official_pts = [p for p in points if p["kind"] == "official"]
+    latest_off = official_pts[-1] if official_pts else None
+    latest_any = points[-1] if points else None
+
+    meta = {
+        "status": "ok" if points else "unavailable",
+        "csv_reused": csv_used,
+        "unit": "万头",
+        "normal_baseline_wan": SOW_NORMAL_BASELINE_WAN,
+        "normal_baseline_note": "农业农村部《生猪产能调控实施方案（2024年修订）》全国正常保有量 3,900 万头（2021–2023 年旧基准为 4,100 万头）",
+        "lag_months": SOW_LAG_MONTHS,
+        "lag_note": "能繁母猪配种至商品猪出栏约 10 个月（妊娠 4 个月 + 育肥 6 个月），右移 10 个月对照当期现货或远月期货",
+        "start_month": points[0]["month"] if points else None,
+        "end_month": latest_any["month"] if latest_any else None,
+        "n_official": len(official_pts),
+        "n_estimate": len(points) - len(official_pts),
+        "latest_official_month": latest_off["month"] if latest_off else None,
+        "latest_official_wan": latest_off["value_wan"] if latest_off else None,
+        "latest_official_yoy_pct": latest_off["yoy_pct"] if latest_off else None,
+        "latest_point_month": latest_any["month"] if latest_any else None,
+        "latest_point_wan": latest_any["value_wan"] if latest_any else None,
+        "latest_point_yoy_pct": latest_any["yoy_pct"] if latest_any else None,
+        "source": "农业农村部月/季末全国绝对量（2021 起）+ 上海钢联样本月环比锚定推算（近期）",
+    }
+    return {"points": points, "meta": meta}
 
 
 # ============================================================================ SPOT
@@ -944,12 +1101,348 @@ def build_anchor_2027(curve: list[dict]) -> dict | None:
     }
 
 
+# ================================================================= FEED & NDRC HOG-GRAIN
+
+def _validate_feed_bars(sym: str, bars: list[dict], lo: float, hi: float) -> None:
+    prev_d = None
+    for b in bars:
+        d = parse_date(b["date"])
+        if prev_d is not None and d <= prev_d:
+            raise MacroDataError(f"feed {sym}: dates not ascending at {b['date']}")
+        prev_d = d
+        for k in ("open", "high", "low", "close"):
+            if not (lo <= b[k] <= hi):
+                raise MacroDataError(f"feed {sym} {b['date']}: {k}={b[k]} outside [{lo}, {hi}]")
+        tol = 1e-6
+        if not (b["low"] - tol <= b["close"] <= b["high"] + tol and b["low"] - tol <= b["open"] <= b["high"] + tol):
+            raise MacroDataError(f"feed {sym} {b['date']}: OHLC inconsistent")
+
+
+def build_feed(
+    asof: dt.date,
+    cache: Cache,
+    http_get: HttpGet | None = None,
+    use_network: bool = True,
+    fetched_at: dt.datetime | None = None,
+) -> dict:
+    """Free DCE Corn (C0) & Soybean Meal (M0) main continuous daily closes via Sina.
+
+    Degrades gracefully per symbol (`status='unavailable'` / `'degraded_cache'`) without blocking macro.
+    """
+    get = _get_http(http_get)
+    stamp = iso(fetched_at or now_cst())
+    warnings: list[str] = []
+    out_syms: dict[str, Any] = {}
+    statuses: list[str] = []
+
+    for sym, key in (("C0", "corn"), ("M0", "meal")):
+        spec = FEED_BOUNDS[sym]
+        sym_status = "ok"
+        bars: list[dict] | None = None
+        if use_network:
+            try:
+                raw_bars = parse_sina_daily(get(SINA_DAILY_URL.format(sym=sym), {}))
+                raw_bars = [b for b in raw_bars if parse_date(b["date"]) <= asof][-max(FUT_MAIN_DAYS, 500):]
+                if not raw_bars:
+                    raise MacroDataError(f"feed {sym}: empty bars")
+                _validate_feed_bars(sym, raw_bars, spec["min"], spec["max"])
+                cache.save(f"feed_{sym}.json", {"bars": raw_bars, "fetched_at": stamp})
+                bars = raw_bars
+            except Exception as exc:
+                sym_status = "degraded_cache"
+                warnings.append(f"feed {sym}: 实时抓取失败 ({exc})，尝试本地缓存")
+        else:
+            sym_status = "degraded_cache"
+
+        if bars is None:
+            cached = cache.load(f"feed_{sym}.json")
+            if cached and cached.get("bars"):
+                bars = cached["bars"]
+            else:
+                sym_status = "unavailable"
+                out_syms[key] = {
+                    "symbol": sym,
+                    "name": spec["name"],
+                    "status": "unavailable",
+                    "unit": "元/吨",
+                    "series": [],
+                }
+                statuses.append("unavailable")
+                continue
+
+        bars = [b for b in bars if parse_date(b["date"]) <= asof]
+        if not bars:
+            out_syms[key] = {
+                "symbol": sym,
+                "name": spec["name"],
+                "status": "unavailable",
+                "unit": "元/吨",
+                "series": [],
+            }
+            statuses.append("unavailable")
+            continue
+
+        tail = bars[-FUT_MAIN_DAYS:]
+        latest = tail[-1]
+        c20 = round((latest["close"] / tail[-21]["close"] - 1.0) * 100.0, 2) if len(tail) >= 21 else None
+        c60 = round((latest["close"] / tail[-61]["close"] - 1.0) * 100.0, 2) if len(tail) >= 61 else None
+        lag = (asof - parse_date(latest["date"])).days
+        if lag > FUT_STALE_DAYS and sym_status == "ok":
+            sym_status = "stale"
+        out_syms[key] = {
+            "symbol": sym,
+            "name": spec["name"],
+            "status": sym_status,
+            "unit": "元/吨",
+            "latest_date": latest["date"],
+            "latest_close": round(latest["close"], 1),
+            "chg_20d_pct": c20,
+            "chg_60d_pct": c60,
+            "n_points": len(tail),
+            "series": [{"date": b["date"], "close": round(b["close"], 1)} for b in tail],
+        }
+        statuses.append(sym_status)
+
+    if all(s == "ok" for s in statuses):
+        overall = "ok"
+    elif all(s == "unavailable" for s in statuses):
+        overall = "unavailable"
+    elif any(s == "stale" for s in statuses):
+        overall = "stale"
+    else:
+        overall = "degraded_cache"
+
+    return {
+        "feed": {
+            "status": overall,
+            "basis_note": "大商所玉米 C0 / 豆粕 M0 主力连续收盘价（元/吨），作为饲料原料成本趋势代理，非猪场现货到厂价",
+            "source": "新浪财经 InnerFuturesNewService.getDailyKLine（免费公开期货日线）",
+            "source_url_corn": SINA_DAILY_URL.format(sym="C0"),
+            "source_url_meal": SINA_DAILY_URL.format(sym="M0"),
+            "fetched_at": stamp,
+            **out_syms,
+        },
+        "warnings": warnings,
+    }
+
+
+def _strip_html(s: str) -> str:
+    txt = re.sub(r"<[^>]+>", "", s)
+    txt = txt.replace("&nbsp;", " ").replace("\u3000", " ")
+    return re.sub(r"\s+", " ", txt).strip()
+
+
+def _parse_first_float(s: str) -> float | None:
+    m = re.search(r"-?\d+(?:\.\d+)?", s)
+    if not m:
+        return None
+    try:
+        v = float(m.group(0))
+        return v if math.isfinite(v) else None
+    except ValueError:
+        return None
+
+
+def parse_ndrc_article_row(
+    article_id: str,
+    title: str,
+    pub_date: str | None,
+    html_content: str,
+) -> dict[str, Any] | None:
+    """Parse one NDRC Price Monitoring Center weekly hog-grain ratio article HTML."""
+    tm = re.search(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日", title or "")
+    if not tm:
+        return None
+    try:
+        rep_date = dt.date(int(tm.group(1)), int(tm.group(2)), int(tm.group(3))).isoformat()
+    except ValueError:
+        return None
+
+    rows = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html_content or "", re.S | re.I):
+        cells = [_strip_html(c) for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+        if cells:
+            rows.append(cells)
+
+    hog_idx = corn_idx = ratio_idx = None
+    data_row: list[str] | None = None
+    for idx, cells in enumerate(rows):
+        joined = " ".join(cells)
+        if "生猪价格" in joined and "玉米价格" in joined and "猪粮比" in joined:
+            for ci, c in enumerate(cells):
+                if "生猪" in c and "二元" not in c and hog_idx is None:
+                    hog_idx = ci
+                elif "玉米" in c and corn_idx is None:
+                    corn_idx = ci
+                elif "猪粮比" in c and ratio_idx is None:
+                    ratio_idx = ci
+            if idx + 1 < len(rows):
+                data_row = rows[idx + 1]
+            break
+
+    if data_row is None or hog_idx is None or corn_idx is None or ratio_idx is None:
+        return None
+    if max(hog_idx, corn_idx, ratio_idx) >= len(data_row):
+        return None
+
+    hog_price = _parse_first_float(data_row[hog_idx])
+    corn_price = _parse_first_float(data_row[corn_idx])
+    ratio = _parse_first_float(data_row[ratio_idx])
+    if hog_price is None or corn_price is None or ratio is None:
+        return None
+    if not (4.0 <= hog_price <= 40.0 and 1.0 <= corn_price <= 5.0 and 2.0 <= ratio <= 20.0):
+        return None
+    # Verify internal arithmetic consistency (allow rounding to 2 decimals)
+    if abs(hog_price / corn_price - ratio) > 0.08:
+        return None
+
+    return {
+        "date": rep_date,
+        "hog_price_kg": round(hog_price, 2),
+        "corn_price_kg": round(corn_price, 2),
+        "ratio": round(ratio, 2),
+        "article_id": str(article_id),
+        "pub_date": (pub_date or "")[:10] or None,
+        "title": title.strip(),
+        "url": NDRC_DETAIL_URL.format(article_id=article_id),
+    }
+
+
+def build_hog_grain(
+    asof: dt.date,
+    cache: Cache,
+    http_get: HttpGet | None = None,
+    use_network: bool = True,
+    fetched_at: dt.datetime | None = None,
+    max_weeks: int = 56,
+) -> dict:
+    """Official weekly hog-grain ratio from NDRC Price Monitoring Center (www.jgjcndrc.org.cn).
+
+    Incrementally caches parsed weekly articles by `articleId`. If upstream is unreachable and
+    cache is empty, degrades honestly to `status='unavailable'` (never mixes spot / corn futures).
+    """
+    get = _get_http(http_get)
+    stamp = iso(fetched_at or now_cst())
+    warnings: list[str] = []
+    status = "ok"
+    reason: str | None = None
+
+    cobj = cache.load("ndrc_hog_grain.json") or {"articles": {}}
+    articles_cache: dict[str, dict[str, Any]] = dict(cobj.get("articles") or {})
+
+    if use_network:
+        try:
+            list_raw = get(NDRC_LIST_URL.format(page_size=max_weeks), {})
+            list_json = json.loads(list_raw)
+            items = list_json.get("data") or []
+            if not isinstance(items, list) or not items:
+                raise MacroDataError("ndrc list empty")
+            new_fetched = 0
+            for item in items[:max_weeks]:
+                aid = str(item.get("articleId") or "").strip()
+                title = str(item.get("articleTitle") or "").strip()
+                if not aid or "全国生猪出场价格" not in title:
+                    continue
+                if aid in articles_cache:
+                    continue
+                try:
+                    art_raw = get(NDRC_ARTICLE_URL.format(article_id=aid), {})
+                    art_json = json.loads(art_raw)
+                    art = art_json.get("data") or {}
+                    parsed = parse_ndrc_article_row(
+                        aid,
+                        art.get("articleTitle") or title,
+                        art.get("pubDate") or item.get("pubDate"),
+                        art.get("articleContent") or "",
+                    )
+                    if parsed:
+                        articles_cache[aid] = parsed
+                        new_fetched += 1
+                except Exception:
+                    continue
+            if articles_cache:
+                cache.save("ndrc_hog_grain.json", {"articles": articles_cache, "last_ok_fetch": stamp})
+            elif new_fetched == 0:
+                raise MacroDataError("ndrc parsed zero valid weekly tables")
+        except Exception as exc:
+            reason = f"发改委价格监测中心抓取失败: {exc}"
+            if articles_cache:
+                status = "degraded_cache"
+                warnings.append(f"hog_grain: {reason}，沿用本地缓存")
+            else:
+                status = "unavailable"
+                warnings.append(f"hog_grain: {reason}（严格不跨源混拼现货/期货）")
+    else:
+        status = "degraded_cache" if articles_cache else "unavailable"
+        reason = "offline mode"
+
+    # Deduplicate by report date (keep latest pub_date / article_id), filter <= asof
+    by_date: dict[str, dict[str, Any]] = {}
+    for rec in articles_cache.values():
+        d = rec.get("date")
+        if not d or parse_date(d) > asof:
+            continue
+        prev = by_date.get(d)
+        if prev is None or str(rec.get("article_id", "")) > str(prev.get("article_id", "")):
+            by_date[d] = rec
+
+    series = [by_date[d] for d in sorted(by_date)]
+    if not series:
+        return {
+            "hog_grain": {
+                "status": "unavailable",
+                "reason": reason or "暂无发改委官方周报数据",
+                "source": "国家发展改革委价格监测中心·全国生猪出场价格及主要批发市场玉米价格周报",
+                "source_url": NDRC_PAGE_URL,
+                "thresholds": NDRC_THRESHOLDS,
+                "basis_note": "猪粮比价 = 全国生猪出场价格 ÷ 主要批发市场玉米价格（官方周度口径，严禁跨源混拼）",
+                "series": [],
+            },
+            "warnings": warnings,
+        }
+
+    latest = series[-1]
+    lag = (asof - parse_date(latest["date"])).days
+    if lag > 21 and status == "ok":
+        status = "stale"
+        warnings.append(f"hog_grain: 发改委猪粮比价最新日期 {latest['date']}，滞后 {lag} 天")
+
+    zone = "normal"
+    if latest["ratio"] < NDRC_THRESHOLDS["warning_level1"]:
+        zone = "level1_warning"
+    elif latest["ratio"] < NDRC_THRESHOLDS["breakeven"]:
+        zone = "below_breakeven"
+
+    return {
+        "hog_grain": {
+            "status": status,
+            "reason": reason,
+            "source": "国家发展改革委价格监测中心·全国生猪出场价格及主要批发市场玉米价格周报",
+            "source_url": NDRC_PAGE_URL,
+            "latest_url": latest.get("url"),
+            "latest_date": latest["date"],
+            "latest_ratio": latest["ratio"],
+            "latest_hog_price_kg": latest["hog_price_kg"],
+            "latest_corn_price_kg": latest["corn_price_kg"],
+            "zone": zone,
+            "lag_days_vs_asof": lag,
+            "n_weeks": len(series),
+            "thresholds": NDRC_THRESHOLDS,
+            "basis_note": "猪粮比价 = 全国生猪出场价格 ÷ 主要批发市场玉米价格（发改委价格监测中心周度口径，5:1 为一级预警/收储线，6:1 为盈亏平衡参考线）",
+            "fetched_at": stamp,
+            "series": series,
+        },
+        "warnings": warnings,
+    }
+
+
 # ========================================================================= ASSEMBLY
 
 def build_macro(asof: dt.date | None = None, *, cache_dir: Path | str | None = None,
                 inputs_path: Path | str | None = None, http_get: HttpGet | None = None,
                 use_network: bool = True, now: dt.datetime | None = None,
-                sow_layout: str = "split", start_month: str = "2025-12") -> dict:
+                sow_layout: str = "split", start_month: str = "2025-12",
+                moa_csv_path: Path | str | None = None) -> dict:
     """Assemble the ``macro`` object. ``sow_layout``:
        "split"  -> macro.sow (array) + macro.sow_vintages (array)    [default]
        "nested" -> macro.sow = {"points": [...], "vintages": [...]}
@@ -959,8 +1452,11 @@ def build_macro(asof: dt.date | None = None, *, cache_dir: Path | str | None = N
     cache = Cache(cache_dir)
     inp = load_sow_inputs(inputs_path)
     sow = build_sow(inp, asof, start_month)
+    sow_hist = build_sow_history(inp, sow["sow"], asof, moa_csv_path=moa_csv_path)
     spot = build_spot(asof, cache, http_get, ts, use_network)
     fut = build_futures(asof, cache, http_get, use_network, ts)
+    feed = build_feed(asof, cache, http_get, use_network, ts)
+    hog_grain = build_hog_grain(asof, cache, http_get, use_network, ts)
 
     basis_series = build_basis_series(
         spot["spot"],
@@ -998,17 +1494,32 @@ def build_macro(asof: dt.date | None = None, *, cache_dir: Path | str | None = N
         "schema_version": SCHEMA_VERSION,
         "generated_at": iso(ts),
         "as_of": asof.isoformat(),
+        "sow_history": sow_hist["points"],
         "spot": spot["spot"],
         "futures": fut["futures"],
+        "feed": feed["feed"],
+        "hog_grain": hog_grain["hog_grain"],
     }
     if sow_layout == "nested":
         macro["sow"] = {"points": sow["sow"], "vintages": sow["vintages"]}
     else:
         macro["sow"] = sow["sow"]
         macro["sow_vintages"] = sow["vintages"]
-    warnings = sow["meta"].pop("warnings") + spot["meta"].pop("warnings") + fut["meta"].pop("warnings")
-    macro["meta"] = {"sow": sow["meta"], "spot": spot["meta"], "futures": fut["meta"],
-                     "spot_futures_basis": basis, "warnings": warnings}
+    warnings = (
+        sow["meta"].pop("warnings")
+        + spot["meta"].pop("warnings")
+        + fut["meta"].pop("warnings")
+        + feed["warnings"]
+        + hog_grain["warnings"]
+    )
+    macro["meta"] = {
+        "sow": sow["meta"],
+        "sow_history": sow_hist["meta"],
+        "spot": spot["meta"],
+        "futures": fut["meta"],
+        "spot_futures_basis": basis,
+        "warnings": warnings,
+    }
     return macro
 
 

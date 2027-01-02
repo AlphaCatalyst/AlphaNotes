@@ -3,33 +3,30 @@
   "algo_version": "v3.0",
   "research_note": {
     "as_of": "2026-12-21",
-    "title": "产能去化在验证，现货仍在成本线下",
+    "title": "自动客观数据摘要（导出时动态生成）",
     "points": [
-      "农业农村部：2026Q3 末全国能繁母猪 3602 万头，环比 −4.7%、同比 −10.7%（2026-10-29 公布）",
-      "上海钢联综合样本：11 月能繁母猪存栏 463.90 万头，环比 −1.55%（样本口径，非全国实数）",
-      "Mysteel：12-21 全国外三元 9.64 元/kg，自繁自养头均亏损约 236 元",
-      "新浪期货：12-21 LH2701–LH2711 六个合约收盘均价约 10.30 元/kg，近月贴水、远月升水"
+      "由导出管线基于最新免费权威数据自动汇总（农业农村部能繁、农信网现货、大商所期货、发改委猪粮比价与核心猪企三季报安全边际）"
     ],
     "sources": [
       {
-        "label": "农业农村部 2026Q3 能繁母猪",
-        "url": "https://www.moa.gov.cn/ztzl/szcpxx/jdsj/2026/202609/"
+        "label": "农业农村部能繁母猪月/季报",
+        "url": "https://www.moa.gov.cn/ztzl/szcpxx/jdsj/"
       },
       {
-        "label": "Mysteel 11 月能繁样本",
-        "url": "https://ncp.mysteel.com/a/26120416/F3C1A55652AF599B.html"
+        "label": "国家发改委价格监测中心",
+        "url": "https://www.jgjcndrc.org.cn/list?clmId=1836667772799598593"
       },
       {
-        "label": "Mysteel 12-21 生猪日评",
-        "url": "https://ncp.mysteel.com/a/26122116/683CBFC66CEF1703.html"
-      },
-      {
-        "label": "新浪期货 生猪合约",
+        "label": "新浪期货 生猪/玉米/豆粕",
         "url": "https://finance.sina.com.cn/futures/quotes/LH0.shtml"
+      },
+      {
+        "label": "巨潮资讯网官方公告",
+        "url": "http://www.cninfo.com.cn/"
       }
     ],
-    "invalidation": "若机构样本能繁环比连续两个月转正，或 2027 年远月合约均价跌破当期主流完全成本（约 11.4 元/kg）且现货继续下行，则“去化推动 2027H2 供给收缩”的假设失效。",
-    "disclaimer": "研究备注，不构成投资建议；热度为事后统计信号，不代表未来收益。"
+    "invalidation": "若官方/机构样本能繁环比连续两个月转正，或 2027 年远月合约均价持续跌破主流完全成本（约 11.4 元/kg）且现货继续下行，则“去化推动 2027H2 供给收缩”的周期假设失效。",
+    "disclaimer": "系统基于免费权威公开数据自动生成的客观摘要，不构成投资建议；热度与历史规律均为事后统计信号，不代表未来收益。"
   },
   "budget": {
     "monthly_hard_cap_usd": 6.5,
@@ -149,7 +146,20 @@
         "parent_share": 0.96,
         "notes": "A+H 注册总股本口径；11月商品猪销售均价8.93元/kg（2026-12-08 公告）",
         "first_notice_date": "2026-10-30",
-        "source_title": "2026年第三季度报告（更正后）"
+        "source_title": "2026年第三季度报告（更正后）",
+        "cash_yi": 228.88,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 706.98,
+        "short_debt_breakdown": {
+          "short_loan_yi": 499.52,
+          "noncurrent_1y_yi": 207.46,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 52.07,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.5283574316,
@@ -220,7 +230,20 @@
         "regional_premium_kg": 0.8,
         "parent_share": 0.99,
         "notes": "供港与广东溢价常态约0.6-0.8元/kg；三季报 https://static.cninfo.com.cn/finalpage/2026-10-28/1225628773.PDF",
-        "source_title": "2026年三季度报告"
+        "source_title": "2026年三季度报告",
+        "cash_yi": 3.98,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 17.1,
+        "short_debt_breakdown": {
+          "short_loan_yi": 13.99,
+          "noncurrent_1y_yi": 3.11,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -1.36,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.9531198223,
@@ -314,7 +337,20 @@
         "parent_share": 0.99,
         "notes": "猪鸡双主业，PB/市值含养鸡等非生猪业务；新增标的，小红书/抖音未收录",
         "source_title": "2026年三季度报告",
-        "run_rate_basis": "近12个月月度销售简报合计（2025-12至2026-11，肉猪含毛猪与鲜品）；2027基线取同值，未采用公司指引"
+        "run_rate_basis": "近12个月月度销售简报合计（2025-12至2026-11，肉猪含毛猪与鲜品）；2027基线取同值，未采用公司指引",
+        "cash_yi": 27.51,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 147.64,
+        "short_debt_breakdown": {
+          "short_loan_yi": 46.33,
+          "noncurrent_1y_yi": 101.31,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -4.71,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": null,
@@ -410,7 +446,20 @@
         "regional_premium_kg": -0.4,
         "parent_share": 1.0,
         "notes": "同组负债率最低的纯猪企",
-        "source_title": "云南神农农业产业集团股份有限公司2026年第三季度报告"
+        "source_title": "云南神农农业产业集团股份有限公司2026年第三季度报告",
+        "cash_yi": 4.21,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 9.49,
+        "short_debt_breakdown": {
+          "short_loan_yi": 7.97,
+          "noncurrent_1y_yi": 1.51,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -3.57,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.7313789922,
@@ -480,7 +529,20 @@
         "parent_share": 0.98,
         "notes": "港股仅披露中期报告，无三季报，下一期为2026年报；归母股东权益75.70亿（总权益74.77亿含少数股东权益-0.92亿）；港股以HKD报价，市值与头均EV按HKD/CNY折算人民币；交流口径1-9月成本11.8元/kg不与审计值混用",
         "first_notice_date": "2026-08-18",
-        "source_title": "2026年中期報告"
+        "source_title": "2026年中期報告",
+        "cash_yi": 50.98,
+        "unrestricted_cash_yi": 46.23,
+        "short_debt_yi": 27.26,
+        "short_debt_breakdown": {
+          "short_loan_yi": 20.68,
+          "noncurrent_1y_yi": 6.58,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -5.95,
+        "ocf_period": "2026H1半年(滞后1季)",
+        "cash_basis": "2026H1 合并资产负债表货币资金 50.98 亿（含受限资金 4.75 亿；可随时变现现金及等价物 46.23 亿）",
+        "short_debt_basis": "2026H1 港股中报：短期借款 20.68 亿 + 一年内到期非流动负债 6.58 亿（含长借 4.91 亿、租赁 1.38 亿、长期应付 0.28 亿），不含应付账款",
+        "safety_lag_note": "港股仅披露中报与年报，无三季报；以下为 2026H1 半年报口径（滞后 A 股 1 季，不与 Q3 混充）"
       },
       "hog_revenue": {
         "share": 0.7760352966,
@@ -550,7 +612,20 @@
         "regional_premium_kg": -0.2,
         "parent_share": 0.93,
         "notes": "其他权益工具为可转债权益成分；扩张弹性高、杠杆显著高于神农/东瑞",
-        "source_title": "乐山巨星农牧股份有限公司2026年第三季度报告"
+        "source_title": "乐山巨星农牧股份有限公司2026年第三季度报告",
+        "cash_yi": 7.63,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 17.28,
+        "short_debt_breakdown": {
+          "short_loan_yi": 10.63,
+          "noncurrent_1y_yi": 6.65,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 2.55,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.9041529729,
@@ -619,7 +694,20 @@
         "regional_premium_kg": -0.2,
         "parent_share": 0.76,
         "notes": "屠宰与肉制品营收占比高，未纳入纯生猪篮子；未披露养殖完全成本绝对值",
-        "source_title": "2026年三季度报告"
+        "source_title": "2026年三季度报告",
+        "cash_yi": 19.28,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 36.96,
+        "short_debt_breakdown": {
+          "short_loan_yi": 29.79,
+          "noncurrent_1y_yi": 7.17,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 0.6,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.0456333816,
@@ -689,7 +777,20 @@
         "regional_premium_kg": -0.3,
         "parent_share": 0.83,
         "notes": "Q3归母净资产较H1下降约41%（14.27→8.36亿）；净负债含租赁负债；未披露绝对成本",
-        "source_title": "湖南新五丰股份有限公司2026年第三季度报告"
+        "source_title": "湖南新五丰股份有限公司2026年第三季度报告",
+        "cash_yi": 6.58,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 18.79,
+        "short_debt_breakdown": {
+          "short_loan_yi": 10.38,
+          "noncurrent_1y_yi": 8.42,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -2.61,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
       },
       "hog_revenue": {
         "share": 0.7691109758,
@@ -1432,9 +1533,25 @@
         "other_equity_tools_yi": 26.102,
         "bvps_local": 3.9302,
         "debt_ratio": 0.6971,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 481.51,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 1573.93,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 94.88,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 183.31,
+        "short_debt_breakdown": {
+          "short_loan_yi": 107.31,
+          "noncurrent_1y_yi": 76.0,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 9.54,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     },
     {
       "entity_id": "920970.BJ",
@@ -1546,9 +1663,25 @@
         "other_equity_tools_yi": 0.0,
         "bvps_local": 4.6725,
         "debt_ratio": 0.5723,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 52.2,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 392.48,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 27.56,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 43.33,
+        "short_debt_breakdown": {
+          "short_loan_yi": 33.71,
+          "noncurrent_1y_yi": 9.62,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -10.94,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     },
     {
       "entity_id": "002567.SZ",
@@ -1603,9 +1736,25 @@
         "other_equity_tools_yi": 0.0,
         "bvps_local": 2.4512,
         "debt_ratio": 0.7225,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 39.59,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 566.2,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 22.33,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 24.15,
+        "short_debt_breakdown": {
+          "short_loan_yi": 11.69,
+          "noncurrent_1y_yi": 12.46,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 2.36,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     },
     {
       "entity_id": "002157.SZ",
@@ -1661,9 +1810,25 @@
         "other_equity_tools_yi": 0.0,
         "bvps_local": 1.0658,
         "debt_ratio": 0.5467,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 5.95,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 1091.45,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 13.16,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 6.97,
+        "short_debt_breakdown": {
+          "short_loan_yi": 0.08,
+          "noncurrent_1y_yi": 6.9,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 2.03,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     },
     {
       "entity_id": "002124.SZ",
@@ -1717,9 +1882,25 @@
         "other_equity_tools_yi": 0.0,
         "bvps_local": 0.3187,
         "debt_ratio": 0.9184,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 47.88,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 774.57,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 0.58,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 37.04,
+        "short_debt_breakdown": {
+          "short_loan_yi": 30.64,
+          "noncurrent_1y_yi": 6.4,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": 0.9,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     },
     {
       "entity_id": "600073.SH",
@@ -2114,37 +2295,28 @@
         "other_equity_tools_yi": 0.0,
         "bvps_local": 6.213,
         "debt_ratio": 0.6487,
-        "net_debt_yi": null,
-        "net_debt_reason": "未按统一口径核验有息债务、租赁及受限资金。"
-      }
+        "net_debt_yi": 16.64,
+        "net_debt_basis": "短借+长借+应付债券+一年内到期非流动负债+租赁负债-货币资金",
+        "run_rate_heads_wan": 237.66,
+        "run_rate_basis": "近12个月公告合计（2025-10至2026-09，源自同仓 monthly_sales.csv 月度销售简报）",
+        "cash_yi": 3.37,
+        "unrestricted_cash_yi": null,
+        "short_debt_yi": 12.13,
+        "short_debt_breakdown": {
+          "short_loan_yi": 7.0,
+          "noncurrent_1y_yi": 5.13,
+          "short_bond_yi": 0.0
+        },
+        "ocf_q_yi": -2.3,
+        "ocf_period": "2026Q3单季",
+        "cash_basis": "2026Q3 合并资产负债表货币资金（含受限资金口径，三季报未单列受限明细）",
+        "short_debt_basis": "短期借款+一年内到期非流动负债+应付短期债券（不含经营性应付账款）",
+        "safety_lag_note": null
+      },
+      "valuation_ext_compare": true
     }
   ],
-  "events": [
-    {
-      "date": "2026-09-24",
-      "type": "policy",
-      "title": "头部猪企能繁调减与控重政策落地",
-      "summary": "牧原等头部披露9月末能繁调降至300万头以下，政策引导体重回落"
-    },
-    {
-      "date": "2026-10-19",
-      "type": "macro",
-      "title": "统计局公布 Q3 能繁母猪数据",
-      "summary": "三季度行业去化节奏验证窗口，现货与期货预期差收窄"
-    },
-    {
-      "date": "2026-10-30",
-      "type": "earnings",
-      "title": "上市猪企三季报密集披露",
-      "summary": "社保一一四组合新进牧原，板块分化加剧"
-    },
-    {
-      "date": "2026-11-13",
-      "type": "price",
-      "title": "冬季消费与疫病扰动升温",
-      "summary": "多平台搜索与讨论热度同步放量"
-    }
-  ],
+  "events": [],
   "sandbox": {
     "hog_price_min_kg": 8.0,
     "hog_price_max_kg": 20.0,
