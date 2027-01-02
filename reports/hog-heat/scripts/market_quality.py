@@ -6,8 +6,11 @@ import datetime as dt
 import json
 import math
 import re
+import sys
 
 import pandas as pd
+
+import trading_calendar
 
 
 BENCHMARKS = {"sse": "sh.000001", "hs300": "sh.000300", "hog_sector": "sz.159865"}
@@ -217,8 +220,31 @@ def validate_bars(code, bars, now):
     check(previous and math.isclose(close, adj, rel_tol=1e-7), f"{code}: latest QFQ not anchored")
 
 
-def verify_batch(snapshot, quotes, now, *, require_close=False, ext_codes=frozenset()):
-    """Reject the entire batch before an UPSERT if any series is inconsistent."""
+def close_expectation(code, now, calendar):
+    """(quote date, minimum quote time, log note) a settled close must satisfy for one code."""
+    if not code.startswith("hk"):
+        return now.date(), dt.time(15), None
+    session = calendar.hk_session(now.date())
+    if session.kind == "full":
+        return now.date(), session.close_quote_min, None
+    if session.kind == "half":
+        note = (f"{code}: 港股半日市（{now.date()} {session.name}），收盘时间戳门槛 "
+                f">={session.close_quote_min:%H:%M}")
+        return now.date(), session.close_quote_min, note
+    previous = calendar.hk_previous_trading_day(now.date())
+    prev_session = calendar.hk_session(previous)
+    note = (f"{code}: 港股休市（{now.date()} {session.name}），沿用上一港股交易日 {previous} 收盘数据，"
+            f"收盘时间戳门槛 >={prev_session.close_quote_min:%H:%M}")
+    return previous, prev_session.close_quote_min, note
+
+
+def verify_batch(snapshot, quotes, now, *, require_close=False, ext_codes=frozenset(), calendar=None):
+    """Reject the entire batch before an UPSERT if any series is inconsistent.
+
+    Returns the calendar notes (HK half-day / holiday adaptations) that were applied.
+    """
+    calendar = calendar or trading_calendar.load_calendar()
+    notes = []
     trading = [r["trade_date"] for r in snapshot["sh000300"]]
     check(len(trading) >= 250, "short benchmark history")
     for code, rows in snapshot.items():
@@ -242,9 +268,12 @@ def verify_batch(snapshot, quotes, now, *, require_close=False, ext_codes=frozen
         if require_close:
             # A delayed HK quote may still be pre-auction at 16:20. Check
             # the exchange timestamp in addition to the wall clock and bar.
-            if (now.time() < dt.time(16, 30) or stamp.date() != now.date()
-                    or stamp.time() < (dt.time(16, 8) if hk else dt.time(15))):
+            expected_date, min_time, note = close_expectation(code, now, calendar)
+            if (now.time() < dt.time(16, 30) or stamp.date() != expected_date or stamp.time() < min_time):
                 raise ClosingPending(f"{code}: closing quote not settled: {stamp}")
+            if note:
+                notes.append(note)
+                print(f"[quality] {note}", file=sys.stderr)
             if dates[-1] < stamp.date().isoformat():
                 raise ClosingPending(f"{code}: quote/day mismatch: {stamp.date()} vs {dates[-1]}")
             check(q.get("volume_shares") and last.get("volume_shares"), f"{code}: missing volume")
@@ -262,6 +291,7 @@ def verify_batch(snapshot, quotes, now, *, require_close=False, ext_codes=frozen
                 math.isclose(q["volume_shares"], last["volume_shares"], rel_tol=0.03, abs_tol=100),
                 f"{code}: volume unit mismatch",
             )
+    return notes
 
 
 HEAT_SERIES = {
