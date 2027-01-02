@@ -218,7 +218,7 @@ def load_macro_fixture() -> dict[str, Any]:
 
 
 def replay_export(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = None,
-                  macro: dict[str, Any] | None = None) -> dict[str, Any]:
+                  macro: dict[str, Any] | None = None, flows_builder=None) -> dict[str, Any]:
     """Seed, recompute and export into `tmp`; returns the validated payload."""
     snap = json.loads((snapshot or v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
     fixture = json.loads(FREE_FIXTURE.read_bytes())
@@ -228,15 +228,16 @@ def replay_export(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = Non
         seed_from_snapshot(conn, cfg, snap, fixture, until=fixture_end(fixture))
         v.recompute_all_composites(conn, cfg)
         v.export_static_v2(conn, cfg, tmp / "export",
-                           macro_builder=lambda *_: macro if macro is not None else load_macro_fixture())
+                           macro_builder=lambda *_: macro if macro is not None else load_macro_fixture(),
+                           flows_builder=flows_builder)
     finally:
         conn.close()
     return json.loads((tmp / "export" / "heat-v2.json").read_bytes())
 
 
 def free_rebuild(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = None,
-                 macro_builder=None) -> dict[str, Any]:
-    """Snapshot heat history + live free sources (Sina/Tencent daily, EastMoney rank, macro) into `tmp`.
+                 macro_builder=None, flows_builder=None) -> dict[str, Any]:
+    """Snapshot heat history + live free sources (Sina/Tencent daily, EastMoney rank, macro, flows) into `tmp`.
 
     Paid endpoints are replaced by a hard failure, so a regression cannot spend money.
     """
@@ -253,7 +254,9 @@ def free_rebuild(tmp: Path, cfg: dict[str, Any], *, snapshot: Path | None = None
         seed_from_snapshot(conn, cfg, snap, json.loads(FREE_FIXTURE.read_bytes()))
         res = v.sync_heat_all(conn, tmp, cfg, None, None, skip_xhs=True, skip_douyin=True)
         quality.check(res["paid_requests"] == 0 and not res["errors"], f"free rebuild: {res['errors']}")
-        v.export_static_v2(conn, cfg, tmp / "export", macro_builder=macro_builder or v.default_macro_builder)
+        v.export_static_v2(conn, cfg, tmp / "export",
+                           macro_builder=macro_builder or v.default_macro_builder,
+                           flows_builder=flows_builder or v.default_flows_builder)
     finally:
         conn.close()
     payload = json.loads((tmp / "export" / "heat-v2.json").read_bytes())

@@ -245,7 +245,7 @@ def test_macro_failure_drops_only_macro(tmp_path, cfg):
     conn = v.open_db(tmp_path / "db" / "pig_heat.sqlite3")
     replay.seed_from_snapshot(conn, cfg, snap, fixture, until=replay.fixture_end(fixture))
     v.recompute_all_composites(conn, cfg)
-    v.export_static_v2(conn, cfg, tmp_path / "export", macro_builder=broken)
+    v.export_static_v2(conn, cfg, tmp_path / "export", macro_builder=broken, flows_builder=None)
     conn.close()
     data = json.loads((tmp_path / "export" / "heat-v2.json").read_bytes())
     assert data["macro"] is None and "nxin down" in data["meta"]["macro_error"]
@@ -386,7 +386,7 @@ def test_free_rebuild_never_calls_paid_endpoints(cfg, tmp_path, monkeypatch):
     snap = json.loads((v.DEFAULT_EXPORT_DIR / "heat-v2.json").read_bytes())
     pinned = tmp_path / "snapshot.json"
     pinned.write_text(json.dumps(replay.clip_snapshot(snap, replay.fixture_end(json.loads(replay.FREE_FIXTURE.read_bytes())))))
-    out = replay.free_rebuild(tmp_path / "rebuild", cfg, snapshot=pinned, macro_builder=lambda *_: replay.load_macro_fixture())
+    out = replay.free_rebuild(tmp_path / "rebuild", cfg, snapshot=pinned, macro_builder=lambda *_: replay.load_macro_fixture(), flows_builder=lambda *_: None)
     assert calls == ["paid endpoint called during free rebuild"]
     assert "TIKHUB_API_KEY" not in __import__("os").environ
     assert len(out["payload"]["universe"]) == 33
@@ -432,7 +432,8 @@ def test_free_rebuild_accepts_v3_snapshot_with_fixture_stocks(replayed, cfg, tmp
     monkeypatch.setattr(v, "paid_post", v.paid_post)
     monkeypatch.setattr(v, "get_tikhub_balance", v.get_tikhub_balance)
     out = replay.free_rebuild(tmp_path / "rebuild", cfg, snapshot=snap_path,
-                              macro_builder=lambda *_: replay.load_macro_fixture())
+                              macro_builder=lambda *_: replay.load_macro_fixture(),
+                              flows_builder=lambda *_: None)
     wens_before = next(e for e in data["entities"] if e["entity_id"] == "300498.SZ")
     wens_after = next(e for e in out["payload"]["entities"] if e["entity_id"] == "300498.SZ")
     assert wens_after["series"]["em_rank"][-60:] == wens_before["series"]["em_rank"][-60:]
