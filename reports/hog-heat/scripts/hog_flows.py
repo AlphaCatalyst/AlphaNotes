@@ -41,12 +41,12 @@ import json
 import math
 import os
 import re
-import ssl
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import requests
 
 UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -67,26 +67,38 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 HttpGet = Callable[[str], bytes]
 
+_DIRECT_SESSION: Optional[requests.Session] = None
+
+
+def get_direct_session() -> requests.Session:
+    """Shared proxy-free requests.Session matching pig_heat_v2.direct_session()."""
+    global _DIRECT_SESSION
+    if _DIRECT_SESSION is None:
+        sess = requests.Session()
+        sess.trust_env = False
+        sess.headers.update(
+            {
+                "User-Agent": UA,
+                "Accept": "application/json,text/plain,*/*",
+                "Referer": "https://finance.qq.com/",
+            }
+        )
+        _DIRECT_SESSION = sess
+    return _DIRECT_SESSION
+
 
 class FlowsFetchError(RuntimeError):
     """Raised when an upstream free capital-flow feed fails validation or fetch."""
 
 
 def _default_http_get(url: str, timeout: int = 18) -> bytes:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": UA,
-            "Accept": "application/json,text/plain,*/*",
-            "Referer": "https://finance.qq.com/",
-        },
-    )
-    ctx = ssl.create_default_context()
+    sess = get_direct_session()
     last_exc: Optional[Exception] = None
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
-                return resp.read()
+            resp = sess.get(url, timeout=timeout)
+            resp.raise_for_status()
+            return resp.content
         except Exception as exc:  # pragma: no cover - live network retry
             last_exc = exc
             if attempt < 2:

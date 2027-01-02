@@ -91,6 +91,15 @@ def filed_values(sess: requests.Session, ent: dict[str, Any], period: str | None
 
     debt = (yi("SHORT_LOAN") + yi("LONG_LOAN") + yi("BOND_PAYABLE") + yi("NONCURRENT_LIAB_1YEAR")
             + yi("SHORT_BOND_PAYABLE") + yi("LEASE_LIAB"))
+    short_debt = yi("SHORT_LOAN") + yi("NONCURRENT_LIAB_1YEAR") + yi("SHORT_BOND_PAYABLE")
+    cash = yi("MONETARYFUNDS")
+    ocf_q = None
+    if day.endswith("-09-30"):
+        cfs = em_get(sess, "RPT_F10_FINANCE_GCASHFLOW", f'(SECUCODE="{sec}")', size=6)
+        cf_map = {r["REPORT_DATE"][:10]: float(r["NETCASH_OPERATE"]) / 1e8 for r in cfs if r.get("NETCASH_OPERATE") is not None}
+        prev_h1 = f"{day[:4]}-06-30"
+        if day in cf_map and prev_h1 in cf_map:
+            ocf_q = cf_map[day] - cf_map[prev_h1]
     return {
         "report_period": period_label(day),
         "report_date": day,
@@ -100,7 +109,10 @@ def filed_values(sess: requests.Session, ent: dict[str, Any], period: str | None
         "other_equity_tools_yi": yi("OTHER_EQUITY_TOOL"),
         "debt_ratio": float(m["ZCFZL"]) / 100,
         "notice_date": m["NOTICE_DATE"][:10],
-        "net_debt_yi": debt - yi("MONETARYFUNDS"),
+        "net_debt_yi": debt - cash,
+        "cash_yi": cash,
+        "short_debt_yi": short_debt,
+        "ocf_q_yi": ocf_q,
     }
 
 
@@ -137,6 +149,12 @@ def check_entity(ent: dict[str, Any], filed: dict[str, Any], latest: dict[str, A
         errors.append(f"{name}: 负债率 {f['debt_ratio']} 与公开财报 {filed['debt_ratio']:.4f} 不一致")
     if filed["notice_date"] and filed["notice_date"] not in (f.get("notice_date"), f.get("first_notice_date")):
         errors.append(f"{name}: 公告日 {f.get('notice_date')} 与公开财报 {filed['notice_date']} 不一致")
+    for field, label in (("cash_yi", "货币资金"), ("short_debt_yi", "短期有息负债"), ("net_debt_yi", "净债务"), ("ocf_q_yi", "单季经营现金流")):
+        cfg_val, filed_val = f.get(field), filed.get(field)
+        if cfg_val is not None and filed_val is not None:
+            tol = max(0.05, abs(filed_val) * TOLERANCE)
+            if abs(cfg_val - filed_val) > tol:
+                errors.append(f"{name}: {label} {cfg_val} 亿与公开财报 {filed_val:.2f} 亿偏差超限")
     month = f.get("cost_month")
     if f.get("cost_latest_kg") is not None:
         if not month:

@@ -1500,9 +1500,93 @@ def first_seen_series(conn: sqlite3.Connection, ent_id: str, source: str, metric
 
 # ===================== Static Lean Export (heat-v2.json + manifest.json) =====================
 
+STRESS_TEST_DISCLAIMER = (
+    "条件压力测试（不计新增授信、再融资、资本开支及非生猪业务现金流）："
+    "按当期全国外三元现货均价（加计区域溢价）与未过期完全成本（含折旧）静态测算货币资金可覆盖月数；"
+    "A 股货币资金为三季报含受限资金口径，缺可靠未过期成本标的严格留空。"
+)
+
+
+def compute_safety_metrics(
+    fund: dict[str, Any],
+    spot_latest_price: float | None,
+    cost_stale: bool,
+) -> dict[str, Any]:
+    """Compute cycle-bottom survival safety margin & conditional cash runway."""
+    cash = _to_float(fund.get("cash_yi"))
+    unres_cash = _to_float(fund.get("unrestricted_cash_yi"))
+    sdebt = _to_float(fund.get("short_debt_yi"))
+    ratio = _r(cash / sdebt, 2) if (cash is not None and sdebt is not None and sdebt > 0) else None
+    unres_ratio = (
+        _r(unres_cash / sdebt, 2)
+        if (unres_cash is not None and sdebt is not None and sdebt > 0)
+        else None
+    )
+
+    cost = _to_float(fund.get("cost_latest_kg"))
+    heads = _to_float(fund.get("run_rate_heads_wan"))
+    weight = _to_float(fund.get("weight_kg")) or 120.0
+    prem = _to_float(fund.get("regional_premium_kg")) or 0.0
+
+    stress_eff_px = None
+    stress_margin_kg = None
+    stress_burn_yi = None
+    stress_runway_m = None
+    stress_status = "missing_cost"
+    stress_reason: str | None = None
+
+    if cash is None or heads is None or heads <= 0:
+        stress_status = "missing_inputs"
+        stress_reason = "缺少现金或出栏基数，不予测算"
+    elif cost is None or cost_stale:
+        stress_status = "missing_cost"
+        stress_reason = "缺少有效未过期完全成本，按口径严格留空"
+    elif spot_latest_price is None or spot_latest_price <= 0:
+        stress_status = "missing_spot"
+        stress_reason = "当期现货报价缺失，暂不测算"
+    else:
+        stress_eff_px = _r(spot_latest_price + prem, 2)
+        margin_kg = (spot_latest_price + prem) - cost
+        stress_margin_kg = _r(margin_kg, 2)
+        if margin_kg >= 0:
+            stress_status = "cash_positive"
+            stress_burn_yi = 0.0
+            stress_runway_m = None
+            stress_reason = "当期现货价高于完全成本（静态无经营失血）"
+        else:
+            # 1 万头 * weight_kg * 1 元/kg = weight_kg 万元 = weight_kg / 1e4 亿元
+            monthly_burn = (heads / 12.0) * weight * abs(margin_kg) / 1e4
+            stress_burn_yi = _r(monthly_burn, 2)
+            stress_status = "burning"
+            stress_runway_m = _r(cash / monthly_burn, 1) if monthly_burn > 1e-6 else None
+
+    return {
+        "cash_yi": _r(cash, 2) if cash is not None else None,
+        "unrestricted_cash_yi": _r(unres_cash, 2) if unres_cash is not None else None,
+        "short_debt_yi": _r(sdebt, 2) if sdebt is not None else None,
+        "short_debt_breakdown": fund.get("short_debt_breakdown"),
+        "cash_short_debt_ratio": ratio,
+        "unrestricted_cash_short_debt_ratio": unres_ratio,
+        "cash_basis": fund.get("cash_basis"),
+        "short_debt_basis": fund.get("short_debt_basis"),
+        "ocf_q_yi": _r(_to_float(fund.get("ocf_q_yi")), 2) if fund.get("ocf_q_yi") is not None else None,
+        "ocf_period": fund.get("ocf_period"),
+        "safety_lag_note": fund.get("safety_lag_note"),
+        "stress_spot_kg": _r(spot_latest_price, 2) if spot_latest_price is not None else None,
+        "stress_effective_price_kg": stress_eff_px,
+        "stress_margin_kg": stress_margin_kg,
+        "stress_monthly_burn_yi": stress_burn_yi,
+        "stress_runway_months": stress_runway_m,
+        "stress_status": stress_status,
+        "stress_reason": stress_reason,
+        "stress_disclaimer": STRESS_TEST_DISCLAIMER,
+    }
+
+
 def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: str, hkd_cny: float,
                    basket_cfg: dict[str, Any], sessions_cn: list[str], member_adj: dict[str, dict[str, float]],
                    flows: dict[str, Any] | None = None,
+                   spot_latest_price: float | None = None,
                    ) -> list[dict[str, Any]]:
     """One row per listed stock (core + 885573 extended pool) for the screening table.
 
@@ -1554,10 +1638,19 @@ def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: s
         close = float(last["close"]) if last else None
         ts_code = hog_flows._to_ts_code(ent["symbol"]) if ent.get("symbol") else None
         t_info = turnover_latest.get(ts_code) if ts_code else None
+        mcap_cny = (close * fx * f["total_shares_yi"]) if close else None
+        net_debt = _to_float(f.get("net_debt_yi"))
+        ev_cny = (mcap_cny + net_debt) if (mcap_cny is not None and net_debt is not None) else None
+        heads = _to_float(f.get("run_rate_heads_wan"))
+        ev_per_head = (ev_cny * 1e4 / heads) if (ev_cny is not None and heads and heads > 0) else None
+        mcap_per_head = (mcap_cny * 1e4 / heads) if (mcap_cny is not None and heads and heads > 0) else None
+        c_stale = cost_is_stale(f, market_date)
+        safety = compute_safety_metrics(f, spot_latest_price, c_stale)
         rows.append({
             "entity_id": ent["entity_id"],
             "name": ent["name"],
             "pool": ent.get("pool", "core"),
+            "valuation_ext_compare": bool(ent.get("valuation_ext_compare")),
             "exchange": ent["exchange"],
             "currency": ent["currency"],
             "ths_885573": bool(ent.get("ths_885573")),
@@ -1570,7 +1663,16 @@ def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: s
             "ret_start": start,
             "rs_20d_basket": _r(rs_basket, 6),
             "pb": _r(close * fx / bvps, 3) if close else None,
-            "mcap_yi_cny": _r(close * fx * f["total_shares_yi"], 2) if close else None,
+            "mcap_yi_cny": _r(mcap_cny, 2) if mcap_cny is not None else None,
+            "ev_yi_cny": _r(ev_cny, 2) if ev_cny is not None else None,
+            "mcap_per_head_yuan": _r(mcap_per_head, 0) if mcap_per_head is not None else None,
+            "ev_per_head_yuan": _r(ev_per_head, 0) if ev_per_head is not None else None,
+            "run_rate_heads_wan": _r(heads, 2) if heads is not None else None,
+            "run_rate_basis": f.get("run_rate_basis"),
+            "cost_latest_kg": f.get("cost_latest_kg"),
+            "cost_month": f.get("cost_month"),
+            "cost_stale": c_stale,
+            "cost_basis": f.get("cost_basis"),
             "amount_cny_yi": _r(_to_float(t_info.get("amount_cny_yi")), 3) if t_info else None,
             "turnover_pct": _r(_to_float(t_info.get("turnover_pct")), 2) if t_info else None,
             "turnover_date": t_info.get("date") if t_info else None,
@@ -1590,6 +1692,7 @@ def build_universe(conn: sqlite3.Connection, cfg: dict[str, Any], market_date: s
             "bvps": _r(bvps, 4),
             "debt_ratio": f["debt_ratio"],
             "net_debt_yi": f.get("net_debt_yi"),
+            **safety,
             "hog_rev_share": rev.get("share"),
             "hog_rev_period": rev.get("period"),
             "hog_rev_label": rev.get("label"),
@@ -1898,6 +2001,196 @@ def default_flows_builder(
     )
 
 
+def default_announcements_builder(
+    conn: sqlite3.Connection, cfg: dict[str, Any], asof: str | None = None
+) -> dict[str, Any]:
+    import hog_announcements
+
+    data_dir = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent.parent
+    core_stocks = [
+        e for e in sorted(cfg["entities"], key=lambda x: x["display_order"])
+        if e["entity_type"] == "stock" and quality.is_core(e)
+    ]
+    asof_d = dt.date.fromisoformat(asof) if asof else now_cst().date()
+    return hog_announcements.build_announcements(
+        core_stocks,
+        asof_d,
+        cache_dir=data_dir / "announcements_cache",
+    )
+
+
+def build_auto_research_note(
+    cfg: dict[str, Any],
+    market_date: str,
+    macro: dict[str, Any] | None,
+    flows: dict[str, Any] | None,
+    entities_out: list[dict[str, Any]],
+    announcements: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build an objective, data-driven summary from the current export (replaces stale manual note)."""
+    tpl = cfg.get("research_note") or {}
+    points: list[str] = []
+    sources: list[dict[str, str]] = []
+
+    if macro:
+        sow_hist = macro.get("sow_history") or []
+        sow_pts = sow_hist if sow_hist else (
+            macro["sow"]["points"] if isinstance(macro.get("sow"), dict) else (macro.get("sow") or [])
+        )
+        off_pts = [p for p in sow_pts if p.get("kind") == "official"]
+        est_pts = [p for p in sow_pts if p.get("kind") == "estimate"]
+        if off_pts:
+            lo = off_pts[-1]
+            yoy_txt = f"、同比 {lo['yoy_pct']:+.1f}%" if lo.get("yoy_pct") is not None else ""
+            est_txt = ""
+            if est_pts:
+                le = est_pts[-1]
+                est_txt = f"；上海钢联样本 {le['month']} 环比锚定推算 {le['value_wan']:.1f} 万头（样本环比推算，非全国实数）"
+            points.append(
+                f"产能锚（农业农村部）：{lo['month']} 全国能繁母猪 {lo['value_wan']:.0f} 万头{yoy_txt}（正常保有量 3,900 万头基准）{est_txt}"
+            )
+            sources.append({
+                "label": f"农业农村部 {lo['month']} 能繁母猪",
+                "url": lo.get("source_url") or "https://www.moa.gov.cn/ztzl/szcpxx/jdsj/",
+            })
+
+        spot = macro.get("spot") or []
+        fut = macro.get("futures") or {}
+        anchor = fut.get("anchor_2027")
+        basis_lat = fut.get("basis_latest")
+        if spot:
+            sp = spot[-1]
+            fut_txt = ""
+            if anchor:
+                fut_txt = f"；大商所 2027 合约持仓加权均价 {anchor['price_kg']:.2f} 元/kg（{len(anchor.get('contracts') or [])} 个远月合约）"
+            if basis_lat:
+                fut_txt += f"，现货−主力基差 {basis_lat['basis_kg']:+.2f} 元/kg"
+            points.append(f"期现价格（{sp['date']}）：全国外三元出栏现货 {sp['price']:.2f} 元/kg{fut_txt}")
+            sources.append({
+                "label": "农信网全国生猪现货",
+                "url": (macro.get("meta") or {}).get("spot", {}).get("primary_url") or "https://hqb.nxin.com/",
+            })
+            sources.append({
+                "label": "新浪期货大商所生猪 LH",
+                "url": "https://finance.sina.com.cn/futures/quotes/LH0.shtml",
+            })
+
+        hg = macro.get("hog_grain") or {}
+        feed = macro.get("feed") or {}
+        feed_parts: list[str] = []
+        if hg.get("status") in ("ok", "degraded_cache", "stale") and hg.get("latest_ratio") is not None:
+            zone_txt = "低于 5:1 一级预警线" if hg["latest_ratio"] < 5.0 else (
+                "低于 6:1 盈亏平衡线" if hg["latest_ratio"] < 6.0 else "高于 6:1 盈亏平衡线"
+            )
+            feed_parts.append(
+                f"发改委 {hg['latest_date']} 周报猪粮比价 {hg['latest_ratio']:.2f}:1（{zone_txt}，出场猪价 {hg['latest_hog_price_kg']:.2f} / 玉米 {hg['latest_corn_price_kg']:.2f} 元/kg）"
+            )
+            sources.append({
+                "label": "发改委价格监测中心猪粮比价",
+                "url": hg.get("latest_url") or hg.get("source_url") or "https://www.jgjcndrc.org.cn/",
+            })
+        corn = feed.get("corn") or {}
+        meal = feed.get("meal") or {}
+        if corn.get("latest_close") and meal.get("latest_close"):
+            feed_parts.append(
+                f"饲料主连代理（{corn['latest_date']}）：玉米 C0 {corn['latest_close']:.0f}、豆粕 M0 {meal['latest_close']:.0f} 元/吨"
+            )
+        if feed_parts:
+            points.append("成本与预警：" + "；".join(feed_parts))
+
+    # Sector crowding + balance-sheet safety summary
+    cr = ((flows or {}).get("crowding") or {}).get("latest") if flows else None
+    core_vals = [e["valuation"] for e in entities_out if e.get("entity_type") == "stock" and e.get("valuation")]
+    ratios = [v["cash_short_debt_ratio"] for v in core_vals if v.get("cash_short_debt_ratio") is not None]
+    stat_parts: list[str] = []
+    if cr and cr.get("sector_pct") is not None:
+        pct_rank = f"（近1年 {cr['sector_pct_rank_1y']:.0f}% 分位）" if cr.get("sector_pct_rank_1y") is not None else ""
+        stat_parts.append(f"板块拥挤度（{cr['date']}）：生猪板块占全 A 成交 {cr['sector_pct']:.2f}%{pct_rank}")
+    if ratios:
+        low_cnt = sum(r < 0.5 for r in ratios)
+        stat_parts.append(
+            f"核心 8 股安全边际（2026Q3 / 德康 2026H1）：现金短债比中位 {sorted(ratios)[len(ratios)//2]:.2f}x，低于 0.5x 共 {low_cnt} 家"
+        )
+    if announcements and announcements.get("total_events"):
+        stat_parts.append(
+            f"近 6 个月核心 7 家 A 股巨潮白名单公告自动收录 {announcements['total_events']} 条（最新 {announcements['latest_date']}）"
+        )
+        sources.append({"label": "巨潮资讯网官方公告", "url": "http://www.cninfo.com.cn/"})
+    if stat_parts:
+        points.append("资金与财务：" + "；".join(stat_parts))
+
+    if not points:
+        points = list(tpl.get("points") or ["客观数据摘要待免费源加载后更新。"])
+    if not sources:
+        sources = list(tpl.get("sources") or [{"label": "农业农村部能繁母猪", "url": "https://www.moa.gov.cn/"}])
+
+    title = "周期底部实时数据摘要"
+    if macro and macro.get("spot"):
+        sp_px = macro["spot"][-1]["price"]
+        hg_r = (macro.get("hog_grain") or {}).get("latest_ratio")
+        if hg_r is not None and hg_r < 5.0:
+            title = f"猪粮比 {hg_r:.2f}:1 处一级预警区间 · 现货 {sp_px:.2f} 元/kg 仍在成本线下"
+        else:
+            title = f"现货 {sp_px:.2f} 元/kg · 产能去化与财务安全边际实时追踪"
+
+    return {
+        "as_of": market_date,
+        "title": title,
+        "is_auto_summary": True,
+        "points": points,
+        "sources": sources,
+        "invalidation": tpl.get("invalidation")
+        or "若官方/机构能繁环比连续两月转正或远月期货持续跌破主流成本，则去化逻辑需重估。",
+        "disclaimer": tpl.get("disclaimer")
+        or "系统基于免费权威公开数据自动生成的客观摘要，不构成投资建议。",
+    }
+
+
+def build_auto_events(
+    macro: dict[str, Any] | None,
+    announcements: dict[str, Any] | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Build live timeline events from CNINFO whitelist announcements + official macro releases."""
+    events: list[dict[str, Any]] = []
+    source_tag = "macro_auto"
+    if announcements and announcements.get("all_events"):
+        source_tag = "cninfo_auto"
+        for ev in announcements["all_events"]:
+            events.append({
+                "date": ev["date"],
+                "type": ev["category"],
+                "category_label": ev["category_label"],
+                "entity_id": ev["entity_id"],
+                "entity_name": ev["entity_name"],
+                "title": f"{ev['entity_name']} · {ev['title']}",
+                "short_title": ev["title"],
+                "summary": f"{ev['category_label']}（巨潮资讯网）",
+                "url": ev["url"],
+            })
+
+    # Always append official MOA quarter-end sow publication milestones when available
+    if macro:
+        sow_meta = (macro.get("meta") or {}).get("sow") or {}
+        pub = sow_meta.get("latest_official_published_at")
+        mon = sow_meta.get("latest_official_month")
+        if pub and mon:
+            events.append({
+                "date": pub,
+                "type": "macro",
+                "category_label": "官方产能",
+                "entity_id": None,
+                "entity_name": "行业宏观",
+                "title": f"农业农村部公布 {mon} 全国能繁母猪数据",
+                "short_title": f"{mon} 官方能繁公布",
+                "summary": f"官方季末产能锚点发布（{sow_meta.get('scope_official') or '农业农村部'}）",
+                "url": (sow_meta.get("sources") or {}).get("official") or "https://www.moa.gov.cn/",
+            })
+
+    events.sort(key=lambda e: (e["date"], e.get("entity_id") or ""), reverse=True)
+    latest_date = events[0]["date"] if events else None
+    return events, {"source": source_tag, "count": len(events), "latest_date": latest_date}
+
+
 def load_company_sales(cfg: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     path = REPORT_DIR / "config" / "company_sales_monthly.json"
     if not path.is_file():
@@ -2032,7 +2325,8 @@ def enrich_monthly_sales(
 
 def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: Path,
                      macro_builder=default_macro_builder,
-                     flows_builder=default_flows_builder) -> dict[str, Any]:
+                     flows_builder=default_flows_builder,
+                     announcements_builder=default_announcements_builder) -> dict[str, Any]:
     algo_ver = cfg["algo_version"]
     # Build unified 370-day calendar ending at latest available heat or market date
     max_h = conn.execute("SELECT MAX(obs_date) FROM fact_heat_composite WHERE algo_version=?", (algo_ver,)).fetchone()[0]
@@ -2160,12 +2454,22 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         if flows_check:
             flows, flows_error = None, "; ".join(flows_check)[:300]
 
+    try:
+        announcements = announcements_builder(conn, cfg, end_d) if announcements_builder else None
+        announcements_error = None
+    except Exception as exc:
+        announcements, announcements_error = None, f"{type(exc).__name__}: {exc}"[:300]
+
     import hog_flows as _hog_flows
 
     spot_rows_for_sales = (macro or {}).get("spot") or []
+    spot_latest_price = (
+        _to_float(spot_rows_for_sales[-1].get("price")) if spot_rows_for_sales else None
+    )
     flows_core_turn = (flows or {}).get("core_turnover") or {}
     flows_margin_map = ((flows or {}).get("margin") or {}).get("by_stock") or {}
     flows_southbound = (flows or {}).get("southbound") or {}
+    ann_by_entity = (announcements or {}).get("by_entity") or {}
 
     # Entities payload
     entities_out = []
@@ -2361,6 +2665,8 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             heads = fund.get("run_rate_heads_wan")
             ev_per_head = (ev_cny * 1e4 / heads) if (ev_cny and heads) else None
             mcap_per_head = (mcap_cny * 1e4 / heads) if (mcap_cny and heads) else None
+            c_stale = cost_is_stale(fund, end_d)
+            safety = compute_safety_metrics(fund, spot_latest_price, c_stale)
             val_block = {
                 **fund,
                 "bvps_local": _r(bvps_local, 2),
@@ -2371,7 +2677,8 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "ev_per_head_yuan": _r(ev_per_head, 0),
                 "price_date": str(lat_m["trade_date"]) if lat_m is not None else None,
                 "cost_age_days": cost_age_days(fund.get("cost_month"), end_d),
-                "cost_stale": cost_is_stale(fund, end_d),
+                "cost_stale": c_stale,
+                **safety,
             }
 
         # Latest intraday trajectory stored in SQLite
@@ -2553,6 +2860,7 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
                 "peak_note": s_notes,
             },
             "monthly_sales": enriched_sales,
+            "announcements": ann_by_entity.get(ent_id),
             "intraday_last": intra_block,
         })
 
@@ -2560,13 +2868,13 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
     first_release_since = conn.execute(
         "SELECT MIN(first_computed_at) FROM fact_heat_first_release WHERE algo_version=?", (algo_ver,)).fetchone()[0]
 
-    # Explicit staleness metadata for static manual research note and hand-curated events
-    rn = cfg.get("research_note") or {}
-    rn_asof = rn.get("as_of")
+    market_date_cn = bench_out["hog_sector"]["latest_date"]
+    auto_note = build_auto_research_note(cfg, market_date_cn, macro, flows, entities_out, announcements)
+    rn_asof = auto_note.get("as_of")
     rn_age = (dt.date.fromisoformat(end_d) - dt.date.fromisoformat(rn_asof)).days if rn_asof else None
-    ev_list = cfg.get("events", [])
-    ev_dates = [ev["date"] for ev in ev_list if ev.get("date")]
-    ev_latest = max(ev_dates) if ev_dates else None
+
+    auto_events, ev_meta = build_auto_events(macro, announcements)
+    ev_latest = ev_meta.get("latest_date")
     ev_age = (dt.date.fromisoformat(end_d) - dt.date.fromisoformat(ev_latest)).days if ev_latest else None
 
     payload = {
@@ -2576,19 +2884,21 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             "updated_at": iso_now(),
             "updated_display": now_cst().strftime("%Y-%m-%d %H:%M CST"),
             "weights": cfg["weights"],
-            "research_note": cfg["research_note"],
+            "research_note": auto_note,
             "research_note_status": {
                 "as_of": rn_asof,
                 "age_days": rn_age,
                 "stale": bool(rn_age is not None and rn_age > 7),
-                "is_static_manual": True,
+                "is_static_manual": False,
+                "is_auto_summary": True,
             },
             "events_status": {
-                "count": len(ev_list),
+                "source": ev_meta["source"],
+                "count": ev_meta["count"],
                 "latest_date": ev_latest,
                 "age_days": ev_age,
-                "stale": bool(ev_age is not None and ev_age > 14),
-                "is_static_manual": True,
+                "stale": bool(ev_age is not None and ev_age > 30),
+                "is_static_manual": False,
             },
             "sandbox": cfg["sandbox"],
             "clock": {
@@ -2600,13 +2910,14 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
             },
             "macro_error": macro_error,
             "flows_error": flows_error,
+            "announcements_error": announcements_error,
             # Days before this were computed in one pass when the algorithm version went live
             # (rolling windows still end at t-1); later 'release=2' points are true late revisions.
             "first_release_since": first_release_since[:10] if first_release_since else None,
             "schedule_summary": cfg["schedule"]["summary"],
             "hkd_cny_rate": _r(hkd_cny, 4),
             "hkd_cny_date": fx_row["trade_date"],
-            "market_date": bench_out["hog_sector"]["latest_date"],
+            "market_date": market_date_cn,
             "price_basis": "qfq",
             "volume_unit": "shares",
             "sources_status": {
@@ -2617,9 +2928,10 @@ def export_static_v2(conn: sqlite3.Connection, cfg: dict[str, Any], export_dir: 
         },
         "benchmarks": bench_out,
         "entities": entities_out,
-        "events": cfg.get("events", []),
+        "events": auto_events,
+        "announcements": announcements,
         "universe": build_universe(conn, cfg, bench_out["hs300"]["latest_date"], hkd_cny, basket_cfg,
-                                   sessions_cn, member_adj, flows=flows),
+                                   sessions_cn, member_adj, flows=flows, spot_latest_price=spot_latest_price),
         "macro": macro,
         "flows": flows,
     }

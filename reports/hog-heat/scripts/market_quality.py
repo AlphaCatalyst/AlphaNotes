@@ -368,6 +368,38 @@ def validate_macro(macro, now):
                 if abs((p["far_kg"] - p["near_kg"]) - p["spread_kg"]) > 0.003:
                     problems.append(f"futures calendar_spread math {p['date']}")
                     break
+        sow_hist = macro.get("sow_history")
+        if sow_hist is not None:
+            hm = [p["month"] for p in sow_hist]
+            if hm != sorted(set(hm)):
+                problems.append("sow_history months not increasing")
+            for p in sow_hist:
+                if not 2500 <= p["value_wan"] <= 6000:
+                    problems.append(f"sow_history {p['month']}: {p['value_wan']} out of range")
+                    break
+                if p.get("kind") not in ("official", "estimate"):
+                    problems.append(f"sow_history {p['month']}: invalid kind")
+                    break
+        feed = macro.get("feed")
+        if isinstance(feed, dict):
+            for key, lo, hi in (("corn", 1000.0, 5000.0), ("meal", 1500.0, 8000.0)):
+                sub = feed.get(key) or {}
+                s = sub.get("series") or []
+                f_days = [p["date"] for p in s]
+                if f_days != sorted(set(f_days)):
+                    problems.append(f"feed {key} dates not increasing")
+                if any(not (lo <= p["close"] <= hi) for p in s):
+                    problems.append(f"feed {key} price out of range")
+        hg = macro.get("hog_grain")
+        if isinstance(hg, dict) and hg.get("series"):
+            hg_s = hg["series"]
+            hg_days = [p["date"] for p in hg_s]
+            if hg_days != sorted(set(hg_days)) or hg_days[-1] > today:
+                problems.append("hog_grain dates invalid")
+            for p in hg_s:
+                if not (2.0 <= p["ratio"] <= 20.0) or abs(p["hog_price_kg"] / p["corn_price_kg"] - p["ratio"]) > 0.08:
+                    problems.append(f"hog_grain math {p['date']}")
+                    break
     except (KeyError, TypeError, ValueError) as exc:
         problems.append(f"macro schema: {exc!r}")
     return problems
@@ -491,6 +523,13 @@ def validate_payload(data, cfg, now):
         if u["em_rank"] is not None:
             check(1 <= u["em_rank"] <= u["em_pool_size"] and abs(u["em_pct"] - u["em_rank"] / u["em_pool_size"]) < 1e-4
                   and u["em_date"] < now.date().isoformat(), f"{uid}: universe rank")
+        if u.get("cash_yi") is not None and u.get("short_debt_yi"):
+            exp_r = round(u["cash_yi"] / u["short_debt_yi"], 2)
+            check(u.get("cash_short_debt_ratio") is not None and abs(u["cash_short_debt_ratio"] - exp_r) <= 0.02,
+                  f"{uid}: universe cash_short_debt_ratio")
+        if u.get("cost_stale") or u.get("cost_latest_kg") is None:
+            check(u.get("stress_runway_months") is None and u.get("stress_monthly_burn_yi") is None,
+                  f"{uid}: universe stale/missing cost leaked into stress_runway_months")
     note = meta["research_note"]
     check(note["as_of"] <= now.date().isoformat() and note["sources"] and note["invalidation"], "research note")
     if data.get("macro") is not None:
@@ -660,6 +699,16 @@ def validate_payload(data, cfg, now):
             check(
                 all(r.get("est_head_profit_yuan") is None for r in e.get("monthly_sales", [])),
                 f"{code}: stale/missing cost leaked into monthly_sales est_head_profit_yuan",
+            )
+            check(
+                v.get("stress_runway_months") is None and v.get("stress_monthly_burn_yi") is None,
+                f"{code}: stale/missing cost leaked into stress_runway_months",
+            )
+        if v.get("cash_yi") is not None and v.get("short_debt_yi"):
+            exp_ratio = round(v["cash_yi"] / v["short_debt_yi"], 2)
+            check(
+                v.get("cash_short_debt_ratio") is not None and abs(v["cash_short_debt_ratio"] - exp_ratio) <= 0.02,
+                f"{code}: cash_short_debt_ratio mismatch",
             )
     # Universe vs core entity rs_20d_basket parity (including HK stocks like 02419.HK)
     univ_by_id = {u["entity_id"]: u for u in universe}
