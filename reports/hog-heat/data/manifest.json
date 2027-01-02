@@ -1,12 +1,12 @@
 {
   "schema_version": "3.0",
   "algo_version": "v3.0",
-  "published_at": "2027-01-02T12:12:20+08:00",
-  "published_display": "2027-01-02 12:12 CST",
+  "published_at": "2027-01-02T13:50:19+08:00",
+  "published_display": "2027-01-02 13:50 CST",
   "data_file": "heat-v2.json",
-  "sha256": "336926ce5d859cefc8da1c441c83f3ed16a39b85122e03d775c9e94af3d93c6b",
-  "short_hash": "336926ce5d85",
-  "bytes": 1532686,
+  "sha256": "2907e8df5db4d3e2d75230246328bb3d249a09754102bfb4ce4902a77c2c4564",
+  "short_hash": "2907e8df5db4",
+  "bytes": 1777186,
   "watermarks": {
     "xhs_pgy": "2026-12-30",
     "douyin_idx": "2026-12-30",
