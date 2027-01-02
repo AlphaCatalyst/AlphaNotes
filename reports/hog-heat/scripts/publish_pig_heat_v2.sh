@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # AlphaNotes Pig-Heat V2 scheduled sync + backup + secret gate + lean git publish.
-# Usage:
+# A-share closed days (weekends, statutory holidays; see config/trading_calendar.json)
+# exit 0 before any paid request. Usage:
 #   publish_pig_heat_v2.sh heat   # 09:15 CST trading-day morning heat + backup + publish
 #   publish_pig_heat_v2.sh eod    # 15:15 slot; separate 16:30/16:50/17:30 CST checks
 #   publish_pig_heat_v2.sh recover YYYY-MM-DD  # same-day free close; never commits or pushes
@@ -20,13 +21,25 @@ fi
 exec 9>"${PIG_HEAT_DATA_DIR:?}/db/.pig_publish.lock"
 flock -n 9
 
+today="$(TZ=Asia/Shanghai date +%F)"
+
+if [[ "$MODE" != recover ]]; then
+  # Exchange-holiday gate: runs before any paid collection, git sync or publish.
+  rc=0
+  python3 "$SCRIPT_DIR/trading_calendar.py" gate --date "$today" || rc=$?
+  if ((rc == 20)); then
+    echo "[pig-heat-v2] A股休市 ($today)，跳过付费采集与发布。"
+    exit 0
+  fi
+  if ((rc)); then exit "$rc"; fi
+fi
+
 # The timer shares the primary checkout. Never run a paid sync, export data
 # or push a stale local main while a repair or another checkout is active.
 if [[ "$(git branch --show-current)" != main ]] || ! git diff --quiet || ! git diff --cached --quiet; then
   echo "[pig-heat-v2] Refusing publish outside a clean main checkout." >&2
   exit 1
 fi
-today="$(TZ=Asia/Shanghai date +%F)"
 if [[ "$MODE" == recover ]]; then
   if [[ "${2:-}" != "$today" || "$(TZ=Asia/Shanghai date +%H%M)" < 1630 ]]; then
     echo "Recovery requires today's Shanghai date after 16:30; refusing stale or forming day." >&2

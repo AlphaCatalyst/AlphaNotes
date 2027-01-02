@@ -103,8 +103,11 @@ def clip_snapshot(snap: dict[str, Any], until: str) -> dict[str, Any]:
     for e in snap["entities"]:
         sd = e["series"]["dates"]
         e = {**e, "series": cut(e["series"], len(sd), sum(d <= until for d in sd))}
-        if e.get("currency") != "HKD" and (e.get("intraday_last") or {}).get("trade_date", "") > until:
-            e["intraday_last"] = None
+        intra = e.get("intraday_last")
+        if intra and intra.get("trade_date", "") > until:
+            # HK keeps its last tick because it carries the HKD/CNY rate; re-date it so a replay pinned at
+            # `until` never sees a future-dated quote from a newer published snapshot.
+            e["intraday_last"] = {**intra, "trade_date": until} if e.get("currency") == "HKD" else None
         ents.append(e)
     out["entities"] = ents
     return out

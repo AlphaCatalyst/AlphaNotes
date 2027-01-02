@@ -287,7 +287,8 @@ def test_separate_timer_invocations(tmp_path, mode, clock, already, expected, co
     commands = {
         "git": 'case "$1" in branch) echo main;; rev-parse) echo test;; diff|pull) exit 0;; *) exit 98;; esac',
         "date": 'if [[ "$1" = +%H%M ]]; then echo "$CLOCK"; else echo 2026-12-21; fi',
-        "python3": """if [[ "$1" == -c ]]; then echo "$DAY"; exit; fi
+        "python3": """if [[ "$1" == */trading_calendar.py ]]; then exit "${GATE_RC:-0}"; fi
+if [[ "$1" == -c ]]; then echo "$DAY"; exit; fi
 echo "$2" >> "$PIG_HEAT_DATA_DIR/calls"
 if [[ "$2" == sync-eod && "$CLOCK" == *1 ]]; then exit 75; fi
 case "$2" in sync-heat|sync-eod) exit 7;; backup|verify-export|sync-intraday) exit 0;; *) exit 98;; esac""",
@@ -340,7 +341,8 @@ case "$1" in branch) echo main;; rev-parse) echo test;;
 diff) if [[ "$3" == -- ]]; then exit 1; fi;;
 pull|add|commit|push) exit 0;; *) exit 98;; esac""",
         "date": 'if [[ "$1" = +%H%M ]]; then echo "$CLOCK"; else echo 2026-12-21; fi',
-        "python3": """if [[ "$1" == -c ]]; then
+        "python3": """if [[ "$1" == */trading_calendar.py ]]; then exit "${GATE_RC:-0}"; fi
+if [[ "$1" == -c ]]; then
   if [[ "$#" == 3 ]]; then echo 2026-12-18; fi
   exit 0
 fi

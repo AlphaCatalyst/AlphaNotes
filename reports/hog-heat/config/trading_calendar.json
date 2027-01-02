@@ -1,0 +1,397 @@
+{
+ "_comment": "A股(SSE/SZSE/BSE)与港股(HKEX)交易日历。仅列出周一至周五的休市日；周末恒休市（A股调休补班的周末同样休市）。超出 coverage 的日期由 trading_calendar.py 打 warning 并退回工作日默认逻辑，请在每年12月新公告发布后续配。",
+ "version": 1,
+ "timezone": "Asia/Shanghai",
+ "coverage": {
+  "start": "2026-01-01",
+  "end": "2027-12-31"
+ },
+ "cn": {
+  "exchanges": [
+   "SSE",
+   "SZSE",
+   "BSE"
+  ],
+  "coverage": {
+   "start": "2026-01-01",
+   "end": "2027-12-31"
+  },
+  "sources": [
+   {
+    "year": 2026,
+    "title": "关于上海证券交易所2026年部分节假日休市安排的通知（上证公告〔2025〕45号）",
+    "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/c/c_20251222_10802510.shtml"
+   },
+   {
+    "year": 2027,
+    "title": "关于2027年部分节假日休市安排的通知（依据证监办发〔2026〕105号；深证会〔2026〕492号）",
+    "url": "https://www.sse.com.cn/disclosure/dealinstruc/closed/c/c_20261224_10842072.shtml"
+   },
+   {
+    "year": 2027,
+    "title": "国务院办公厅关于2027年部分节假日安排的通知（国办发明电〔2026〕10号）",
+    "url": "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm"
+   }
+  ],
+  "closures": [
+   {
+    "date": "2026-01-01",
+    "name": "元旦"
+   },
+   {
+    "date": "2026-01-02",
+    "name": "元旦"
+   },
+   {
+    "date": "2026-02-16",
+    "name": "春节"
+   },
+   {
+    "date": "2026-02-17",
+    "name": "春节"
+   },
+   {
+    "date": "2026-02-18",
+    "name": "春节"
+   },
+   {
+    "date": "2026-02-19",
+    "name": "春节"
+   },
+   {
+    "date": "2026-02-20",
+    "name": "春节"
+   },
+   {
+    "date": "2026-02-23",
+    "name": "春节"
+   },
+   {
+    "date": "2026-04-06",
+    "name": "清明节"
+   },
+   {
+    "date": "2026-05-01",
+    "name": "劳动节"
+   },
+   {
+    "date": "2026-05-04",
+    "name": "劳动节"
+   },
+   {
+    "date": "2026-05-05",
+    "name": "劳动节"
+   },
+   {
+    "date": "2026-06-19",
+    "name": "端午节"
+   },
+   {
+    "date": "2026-09-25",
+    "name": "中秋节"
+   },
+   {
+    "date": "2026-10-01",
+    "name": "国庆节"
+   },
+   {
+    "date": "2026-10-02",
+    "name": "国庆节"
+   },
+   {
+    "date": "2026-10-05",
+    "name": "国庆节"
+   },
+   {
+    "date": "2026-10-06",
+    "name": "国庆节"
+   },
+   {
+    "date": "2026-10-07",
+    "name": "国庆节"
+   },
+   {
+    "date": "2027-01-01",
+    "name": "元旦"
+   },
+   {
+    "date": "2027-02-05",
+    "name": "春节"
+   },
+   {
+    "date": "2027-02-08",
+    "name": "春节"
+   },
+   {
+    "date": "2027-02-09",
+    "name": "春节"
+   },
+   {
+    "date": "2027-02-10",
+    "name": "春节"
+   },
+   {
+    "date": "2027-02-11",
+    "name": "春节"
+   },
+   {
+    "date": "2027-02-12",
+    "name": "春节"
+   },
+   {
+    "date": "2027-04-05",
+    "name": "清明节"
+   },
+   {
+    "date": "2027-05-03",
+    "name": "劳动节"
+   },
+   {
+    "date": "2027-05-04",
+    "name": "劳动节"
+   },
+   {
+    "date": "2027-05-05",
+    "name": "劳动节"
+   },
+   {
+    "date": "2027-06-09",
+    "name": "端午节"
+   },
+   {
+    "date": "2027-09-15",
+    "name": "中秋节"
+   },
+   {
+    "date": "2027-10-01",
+    "name": "国庆节"
+   },
+   {
+    "date": "2027-10-04",
+    "name": "国庆节"
+   },
+   {
+    "date": "2027-10-05",
+    "name": "国庆节"
+   },
+   {
+    "date": "2027-10-06",
+    "name": "国庆节"
+   },
+   {
+    "date": "2027-10-07",
+    "name": "国庆节"
+   }
+  ]
+ },
+ "hk": {
+  "exchange": "HKEX",
+  "coverage": {
+   "start": "2026-01-01",
+   "end": "2027-12-31"
+  },
+  "sources": [
+   {
+    "year": 2026,
+    "title": "HKEX Circular CT/075/25: Hong Kong Securities Market Holiday Schedule for Year 2026",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2025/ce_SEHK_CT_075_2025.pdf"
+   },
+   {
+    "year": 2027,
+    "title": "HKEX Circular CT/077/26: Hong Kong Securities Market Holiday Schedule for Year 2027",
+    "url": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2026/ce_SEHK_CT_077_2026.pdf"
+   }
+  ],
+  "close_quote_min": {
+   "full_day": "16:08:00",
+   "half_day": "11:58:00"
+  },
+  "closures": [
+   {
+    "date": "2026-01-01",
+    "name": "元旦",
+    "name_en": "The first day of January"
+   },
+   {
+    "date": "2026-02-17",
+    "name": "农历年初一",
+    "name_en": "Lunar New Year's Day"
+   },
+   {
+    "date": "2026-02-18",
+    "name": "农历年初二",
+    "name_en": "The second day of Lunar New Year"
+   },
+   {
+    "date": "2026-02-19",
+    "name": "农历年初三",
+    "name_en": "The third day of Lunar New Year"
+   },
+   {
+    "date": "2026-04-03",
+    "name": "耶稣受难节",
+    "name_en": "Good Friday"
+   },
+   {
+    "date": "2026-04-06",
+    "name": "清明节翌日",
+    "name_en": "The day following Ching Ming Festival"
+   },
+   {
+    "date": "2026-04-07",
+    "name": "复活节星期一翌日",
+    "name_en": "The day following Easter Monday"
+   },
+   {
+    "date": "2026-05-01",
+    "name": "劳动节",
+    "name_en": "Labour Day"
+   },
+   {
+    "date": "2026-05-25",
+    "name": "佛诞翌日",
+    "name_en": "The day following the Birthday of the Buddha"
+   },
+   {
+    "date": "2026-06-19",
+    "name": "端午节",
+    "name_en": "Tuen Ng Festival"
+   },
+   {
+    "date": "2026-07-01",
+    "name": "香港特别行政区成立纪念日",
+    "name_en": "HKSAR Establishment Day"
+   },
+   {
+    "date": "2026-10-01",
+    "name": "国庆日",
+    "name_en": "National Day"
+   },
+   {
+    "date": "2026-10-19",
+    "name": "重阳节翌日",
+    "name_en": "The day following Chung Yeung Festival"
+   },
+   {
+    "date": "2026-12-25",
+    "name": "圣诞节",
+    "name_en": "Christmas Day"
+   },
+   {
+    "date": "2027-01-01",
+    "name": "元旦",
+    "name_en": "The first day of January"
+   },
+   {
+    "date": "2027-02-08",
+    "name": "农历年初三",
+    "name_en": "The third day of Lunar New Year"
+   },
+   {
+    "date": "2027-02-09",
+    "name": "农历年初四",
+    "name_en": "The fourth day of Lunar New Year"
+   },
+   {
+    "date": "2027-03-26",
+    "name": "耶稣受难节",
+    "name_en": "Good Friday"
+   },
+   {
+    "date": "2027-03-29",
+    "name": "复活节星期一",
+    "name_en": "Easter Monday"
+   },
+   {
+    "date": "2027-04-05",
+    "name": "清明节",
+    "name_en": "Ching Ming Festival"
+   },
+   {
+    "date": "2027-05-13",
+    "name": "佛诞",
+    "name_en": "The Birthday of the Buddha"
+   },
+   {
+    "date": "2027-06-09",
+    "name": "端午节",
+    "name_en": "Tuen Ng Festival"
+   },
+   {
+    "date": "2027-07-01",
+    "name": "香港特别行政区成立纪念日",
+    "name_en": "HKSAR Establishment Day"
+   },
+   {
+    "date": "2027-09-16",
+    "name": "中秋节翌日",
+    "name_en": "The day following the Chinese Mid-Autumn Festival"
+   },
+   {
+    "date": "2027-10-01",
+    "name": "国庆日",
+    "name_en": "National Day"
+   },
+   {
+    "date": "2027-10-08",
+    "name": "重阳节",
+    "name_en": "Chung Yeung Festival"
+   },
+   {
+    "date": "2027-12-27",
+    "name": "圣诞节后第一个工作日",
+    "name_en": "The first weekday after Christmas Day"
+   }
+  ],
+  "half_days": [
+   {
+    "date": "2026-02-16",
+    "name": "农历除夕前夕（春节前夕）",
+    "name_en": "Eve of Lunar New Year",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   },
+   {
+    "date": "2026-12-24",
+    "name": "平安夜（圣诞节前夕）",
+    "name_en": "Eve of Christmas Day",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   },
+   {
+    "date": "2026-12-31",
+    "name": "新年前夕",
+    "name_en": "Eve of New Year",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   },
+   {
+    "date": "2027-02-05",
+    "name": "农历除夕（春节前夕）",
+    "name_en": "Eve of Lunar New Year",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   },
+   {
+    "date": "2027-12-24",
+    "name": "平安夜（圣诞节前夕）",
+    "name_en": "Eve of Christmas Day",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   },
+   {
+    "date": "2027-12-31",
+    "name": "新年前夕",
+    "name_en": "Eve of New Year",
+    "session": "morning_only",
+    "continuous_close": "12:00:00",
+    "auction_end_max": "12:10:00"
+   }
+  ]
+ }
+}

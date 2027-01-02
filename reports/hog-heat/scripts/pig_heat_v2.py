@@ -46,6 +46,7 @@ import pandas as pd
 import requests
 
 import market_quality as quality
+import trading_calendar
 
 CST = dt.timezone(dt.timedelta(hours=8))
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -1064,10 +1065,14 @@ def _sync_market_daily(conn, cfg, baostock_dir, run_id, *, require_close=False):
 
 def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str, Any], force: bool = False) -> dict[str, Any]:
     now = now_cst()
+    cal = trading_calendar.load_calendar()
+    hk_session = cal.hk_session(now.date())
+    hk_live = hk_session.kind == "full" or (hk_session.kind == "half" and now.time() <= dt.time(12, 10))
     # Skip outside trading hours unless forced (manual smoke test)
     if not force:
-        if now.weekday() >= 5:
-            return {"skipped": "weekend"}
+        closure = cal.cn_closure_reason(now)
+        if closure:
+            return {"skipped": "cn_market_closed", "reason": closure}
         hm = now.hour * 60 + now.minute
         in_am = 9 * 60 + 25 <= hm <= 11 * 60 + 35
         in_pm = 12 * 60 + 58 <= hm <= 15 * 60 + 10
@@ -1076,6 +1081,8 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
             return {"skipped": "outside_trading_hours"}
     else:
         hk_only = False
+    if hk_only and not hk_live:
+        return {"skipped": "hk_market_closed", "reason": hk_session.name or hk_session.kind}
 
     run_id = new_run_id("market_intraday")
     start_sync_log(conn, run_id, "market_intraday", "tencent_qt", 0.0)
@@ -1089,6 +1096,10 @@ def sync_market_intraday(conn: sqlite3.Connection, data_dir: Path, cfg: dict[str
                 code_map[e["tx_quote_code"]] = (e["symbol"], e.get("fundamentals"), e.get("currency", "CNY"))
         if hk_only:
             code_map = {k: v for k, v in code_map.items() if v[2] == "HKD"}
+        elif not hk_live:
+            hk_state = "半日市已收盘" if hk_session.kind == "half" else "休市"
+            print(f"[intraday] 港股{hk_state}（{now.date()} {hk_session.name}），本档不采集港股", file=sys.stderr)
+            code_map = {k: v for k, v in code_map.items() if v[2] != "HKD"}
 
         quotes = fetch_tx_realtime(sess, ["whHKDCNY"] + list(code_map.keys()))
         archive_raw(data_dir, "market", "intraday_qt", run_id, quotes)
@@ -2661,6 +2672,9 @@ def sync_heat_all(
 
 # ===================== CLI Entrypoint =====================
 
+CALENDAR_GATED_CMDS = ("sync-heat", "sync-intraday", "sync-eod")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="AlphaNotes Pig-Heat V2 Pipeline")
     ap.add_argument("cmd", choices=["seed", "sync-heat", "sync-intraday", "sync-eod", "sync-volume",
@@ -2679,7 +2693,20 @@ def main() -> int:
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--verify-restore", action="store_true")
+    ap.add_argument("--ignore-calendar", action="store_true",
+                    help="manual backfill: run sync-heat/-intraday/-eod even on A-share closed days")
     args = ap.parse_args()
+
+    if args.cmd in CALENDAR_GATED_CMDS and not args.ignore_calendar:
+        # Must precede the config, the database and every paid request.
+        today = now_cst().date()
+        closure = trading_calendar.load_calendar().cn_closure_reason(today)
+        if closure:
+            print(f"[calendar] A股休市（{today}：{closure}），跳过付费采集（{args.cmd}），0 次付费请求",
+                  file=sys.stderr)
+            print(json.dumps({"skipped": "cn_market_closed", "date": today.isoformat(),
+                              "reason": closure, "paid_requests": 0}, ensure_ascii=False))
+            return 0
 
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     quality.validate_config(cfg)
